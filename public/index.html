@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f9d6e">
 <meta name="bt-bulut" content="1">
+<meta name="bt-api" content="">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Telefoncu">
 <meta name="format-detection" content="telephone=no">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/ikon-180.png">
-<link rel="icon" type="image/png" sizes="192x192" href="/ikon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="ikon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="ikon-192.png">
 <title>Telefoncu Paneli</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -380,7 +381,7 @@ button.rakam:active{transform:scale(.98)}
 <div id="yazdir"></div>
 <script>
 if ("serviceWorker" in navigator && /^https:$/.test(location.protocol) && document.querySelector('meta[name="bt-bulut"]')) {
-  addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+  addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 }
 </script>
 <script type="module">
@@ -2285,7 +2286,7 @@ const yerel = {
 async function istek(yol, { method = "GET", govde } = {}) {
   let res;
   try {
-    res = await fetch(yol, {
+    res = await fetch(API + yol, {
       method, cache: "no-store",
       headers: { "content-type": "application/json", ...(S.oturum ? { authorization: "Bearer " + S.oturum } : {}) },
       body: govde ? JSON.stringify(govde) : undefined,
@@ -2303,6 +2304,7 @@ async function istek(yol, { method = "GET", govde } = {}) {
 }
 
 // Gerçek sitede (bt-bulut) panel ASLA demo moduna düşmez: veriler yalnızca buluta yazılır.
+const API = (document.querySelector('meta[name="bt-api"]')?.content || "").replace(/\/$/, "");
 const BULUT_SITESI = !!document.querySelector('meta[name="bt-bulut"]') && /^https?:$/.test(location.protocol);
 async function bulutBilgisi() {
   for (let deneme = 0; deneme < (BULUT_SITESI ? 3 : 1); deneme++) {
@@ -2315,7 +2317,7 @@ async function bulutBilgisiTek(sure) {
   try {
     const kontrol = new AbortController();
     const z = setTimeout(() => kontrol.abort(), sure);
-    const r = await fetch("/api/saglik", { signal: kontrol.signal, cache: "no-store" });
+    const r = await fetch(API + "/api/saglik", { signal: kontrol.signal, cache: "no-store" });
     clearTimeout(z);
     if (!r.ok) return null;
     const j = await r.json();
@@ -2455,7 +2457,7 @@ function kurulumEkrani(hataMesaji = "") {
       <label class="alan tam">Yönetici adı<input name="yoneticiAd" required value="Ömer"></label>
       <label class="alan">PIN (4-8 rakam)<input name="pin" type="password" inputmode="numeric" pattern="\\d{4,8}" required></label>
       <label class="alan">PIN tekrar<input name="pin2" type="password" inputmode="numeric" pattern="\\d{4,8}" required></label>
-      ${S.saglik?.kurulumKoduGerekli ? `<label class="alan tam">Kurulum kodu <span class="ipucu">Netlify'da KURULUM_KODU olarak tanımlı</span><input name="kurulumKodu" required></label>` : ""}
+      ${S.saglik?.kurulumKoduGerekli ? `<label class="alan tam">Kurulum kodu <span class="ipucu">Size verilen kurulum kodu</span><input name="kurulumKodu" required></label>` : ""}
       <button class="dugme ana genis tam" type="submit">Kurulumu tamamla</button>
     </form>`);
 }
@@ -2481,7 +2483,7 @@ function oturumuKapat(mesaj) {
   else personelSecEkrani();
   if (mesaj) bildir(mesaj, "hata");
 }
-ISLER.cikisYap = () => { if (S.mod === "bulut" && S.oturum) fetch("/api/cikis", { method: "POST", headers: { authorization: "Bearer " + S.oturum } }).catch(() => {}); oturumuKapat(); };
+ISLER.cikisYap = () => { if (S.mod === "bulut" && S.oturum) fetch(API + "/api/cikis", { method: "POST", headers: { authorization: "Bearer " + S.oturum } }).catch(() => {}); oturumuKapat(); };
 
 function uygulamayaGir() {
   pinHedef = null; pinGirilen = "";
@@ -3812,7 +3814,7 @@ GIRISLER.gecmisKisi = (el) => { S.gecmis.kisi = el.value; ciz(); };
 // ---------- ayarlar ----------
 CIZICILER.ayar = () => {
   const a = S.durum.ayar, m = a.magaza;
-  const adres = location.origin.startsWith("http") ? location.origin : "https://siteniz.netlify.app";
+  const adres = API || (location.origin.startsWith("http") ? location.origin : "https://siteniz.netlify.app");
   const api = a.api || {};
   return `<div class="sayfa-bas"><h1>Ayarlar</h1></div>
   <section class="kart"><h2>Mağaza bilgileri</h2><p class="soluk kucuk" style="margin-top:-6px">Belgelerin üst kısmında görünür.</p>
@@ -3867,11 +3869,11 @@ Tek cihaz: /api/stok/BT-1042</pre>
       <label class="onay-kutu"><input type="checkbox" name="fiyatGoster" ${api.fiyatGoster !== false ? "checked" : ""}> Fiyatları paylaş</label>
       <label class="onay-kutu"><input type="checkbox" name="rezervedeGoster" ${api.rezervedeGoster ? "checked" : ""}> Rezerve cihazları da göster</label>
       <button class="dugme kucuk" type="submit">Kaydet</button></form>
-    ${S.mod === "demo" ? `<p class="soluk kucuk">Demo modunda API çalışmaz; site Netlify'a yüklenince bu adres canlı olur.</p>` : ""}
+    ${S.mod === "demo" ? `<p class="soluk kucuk">Demo modunda API çalışmaz; site yayına alınınca bu adres canlı olur.</p>` : ""}
   </section>
   ${kanalAyarlari()}
   <section class="kart"><h2>Yedek ve bilgi</h2>
-    <p class="soluk" style="margin-top:-4px">${S.mod === "bulut" ? "Veriler Netlify'da saklanır; tüm şubeler ve cihazlar aynı veriyi görür." : "Demo modu: veriler yalnızca bu tarayıcıda. Gerçek kullanım için siteyi Netlify'a yükleyin."} ${Object.keys(S.durum.cihazlar).length} cihaz, ${S.durum.v} işlem kayıtlı.</p>
+    <p class="soluk" style="margin-top:-4px">${S.mod === "bulut" ? "Veriler bulutta saklanır, her gece otomatik yedeklenir; tüm şubeler ve cihazlar aynı veriyi görür." : "Demo modu: veriler yalnızca bu tarayıcıda."} ${Object.keys(S.durum.cihazlar).length} cihaz, ${S.durum.v} işlem kayıtlı.</p>
     <div class="dugmeler">${S.mod === "bulut" ? `<a class="dugme" href="#ayar" data-is="yedekIndir">${ikon("al")} Yedek indir (JSON)</a>` : `<button class="dugme" data-is="demoSifirla">${ikon("yenile")} Demo verilerini sıfırla</button>`}</div></section>`;
 };
 FORMLAR.ayarMagaza = async (f) => { const v = formVeri(f); if (await yap("ayar.kaydet", { ayar: { magaza: v } }, "Mağaza bilgileri kaydedildi")) ciz(); };
@@ -3888,7 +3890,7 @@ ISLER.apiAnahtar = async (el) => {
 ISLER.kopyalaMetin = (el) => kopyala(el.dataset.metin);
 ISLER.yedekIndir = async () => {
   try {
-    const r = await fetch("/api/yedek", { headers: { authorization: "Bearer " + S.oturum } });
+    const r = await fetch(API + "/api/yedek", { headers: { authorization: "Bearer " + S.oturum } });
     if (!r.ok) throw new Error("Yedek alınamadı");
     const url = URL.createObjectURL(await r.blob());
     const a = document.createElement("a"); a.href = url; a.download = `telefoncu-yedek-${bugunAnahtar()}.json`; a.click();
@@ -3944,14 +3946,14 @@ ISLER.subeFotoSil = async (el) => { const s = S.durum.subeler[el.dataset.id]; if
 
 // ---------- Mesaj kanalları: kurulum bilgisi ve durum ----------
 function kanalAyarlari() {
-  const site = S.mod === "bulut" ? location.origin : "https://SITENIZ.netlify.app";
+  const site = S.mod === "bulut" ? (API || location.origin) : "https://SITENIZ.supabase.co/functions/v1";
   const durum = S.saglik?.kanallar || {};
   const KURULUM = {
-    whatsapp: { adres: "/meta", ortam: "META_DOGRULAMA, WA_TOKEN, WA_SUBELER", not: "Meta › WhatsApp Cloud API. Pendik ve Tuzla numaraları ayrı ayrı şubeye bağlanır." },
-    instagram: { adres: "/meta", ortam: "META_DOGRULAMA, IG_TOKEN, KANAL_SUBE_INSTAGRAM", not: "Meta uygulamasına Instagram ürünü eklenir, işletme hesabı (@bizimtelefoncufurkan) bağlanır, “messages” webhook'u açılır." },
-    messenger: { adres: "/meta", ortam: "META_DOGRULAMA, FB_SAYFA_TOKEN, KANAL_SUBE_MESSENGER", not: "Facebook sayfası Meta uygulamasına bağlanır, sayfa erişim anahtarı alınır." },
+    whatsapp: { adres: "/api/meta", ortam: "META_DOGRULAMA, WA_TOKEN, WA_SUBELER", not: "Meta › WhatsApp Cloud API. Pendik ve Tuzla numaraları ayrı ayrı şubeye bağlanır." },
+    instagram: { adres: "/api/meta", ortam: "META_DOGRULAMA, IG_TOKEN, KANAL_SUBE_INSTAGRAM", not: "Meta uygulamasına Instagram ürünü eklenir, işletme hesabı (@bizimtelefoncufurkan) bağlanır, “messages” webhook'u açılır." },
+    messenger: { adres: "/api/meta", ortam: "META_DOGRULAMA, FB_SAYFA_TOKEN, KANAL_SUBE_MESSENGER", not: "Facebook sayfası Meta uygulamasına bağlanır, sayfa erişim anahtarı alınır." },
     sms: { adres: "/api/mesaj-gelen", ortam: "NETGSM_KULLANICI, NETGSM_SIFRE, NETGSM_BASLIK (ya da SMS_GONDER_URL)", not: "SMS sağlayıcısı gelen SMS'i bu adrese POST eder (kanal=sms, telefon, metin). Cevap yanıtta döner; sağlayıcı kendisi gönderir ya da panel Netgsm ile gönderir." },
-    telegram: { adres: "/telegram", ortam: "TG_TOKEN, TG_GIZLI, KANAL_SUBE_TELEGRAM", not: "BotFather'dan bot açılır, setWebhook ile adres tanıtılır." },
+    telegram: { adres: "/api/telegram", ortam: "TG_TOKEN, TG_GIZLI, KANAL_SUBE_TELEGRAM", not: "BotFather'dan bot açılır, setWebhook ile adres tanıtılır." },
     eposta: { adres: "/api/mesaj-gelen", ortam: "—", not: "Gmail/Outlook gelen kutusu Zapier veya Make ile bu adrese bağlanır (kanal=eposta, eposta, metin). Yanıt e-posta uygulamasından verilir." },
     web: { adres: "/api/mesaj-gelen", ortam: "—", not: "Web sitesindeki iletişim formu bu adrese gönderir (kanal=web, ad, telefon, metin). Bot cevabı forma geri döner." },
   };
@@ -3961,7 +3963,7 @@ function kanalAyarlari() {
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${h(v.ad)}</b>${S.mod === "demo" ? `<span class="rozet">Demo</span>` : x.ortam === "—" ? `<span class="rozet mavi">API anahtarıyla</span>` : bagli ? `<span class="rozet yesil">Bağlı · otomatik cevap açık</span>` : `<span class="rozet sari">Bağlı değil · mesajlar panele düşer</span>`}</div>
       <div class="kucuk soluk" style="margin:4px 0">${h(x.not)}</div>
       <div class="kucuk">Adres: <code>${h(site + x.adres)}</code></div>
-      ${x.ortam !== "—" ? `<div class="kucuk">Netlify ortam değişkenleri: <code>${h(x.ortam)}</code></div>` : ""}</div></div>`; }).join("")}</div>
+      ${x.ortam !== "—" ? `<div class="kucuk">Sunucu ortam değişkenleri (Supabase › Edge Functions › Secrets): <code>${h(x.ortam)}</code></div>` : ""}</div></div>`; }).join("")}</div>
     <details style="margin-top:12px"><summary class="kalin">SMS · web formu · e-posta için örnek istek</summary><pre style="background:var(--yuzey2);padding:12px;border-radius:10px;font-size:12.5px;white-space:pre-wrap">POST ${h(site)}/api/mesaj-gelen
 x-api-anahtar: ${h(S.durum.ayar.api?.anahtar || "API_ANAHTARINIZ")}
 Content-Type: application/json
@@ -3983,7 +3985,7 @@ function belgeBaslik(baslik, alt = "") {
 }
 function belgeGoster(baslik, html) {
   pencereAc(baslik, `<div class="onizleme">${html}</div><div class="dugmeler" style="margin-top:12px"><button class="dugme ana" data-is="yazdirSimdi">${ikon("yazdir")} Yazdır / PDF</button></div>
-    ${S.mod === "demo" ? `<p class="soluk kucuk">Demo önizlemesinde yazdırma çalışmayabilir; site Netlify'a yüklenince yazıcıya veya PDF'e gönderilir.</p>` : ""}`, { genis: true });
+    ${S.mod === "demo" ? `<p class="soluk kucuk">Demo önizlemesinde yazdırma çalışmayabilir; site yayına alınınca yazıcıya veya PDF'e gönderilir.</p>` : ""}`, { genis: true });
   $("#yazdir").innerHTML = html;
 }
 ISLER.yazdirSimdi = () => { try { window.print(); } catch { bildir("Yazdırma bu görünümde kapalı.", "hata"); } };

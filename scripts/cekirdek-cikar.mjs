@@ -6,6 +6,6 @@ const bas = html.indexOf("const C = (() => {");
 const son = html.indexOf("\n})();", bas);
 if (bas < 0 || son < 0) throw new Error("Ortak iş mantığı bloğu bulunamadı");
 const blok = html.slice(bas, son + "\n})();".length);
-writeFileSync(new URL("../netlify/functions/_lib/cekirdek.mjs", import.meta.url),
+writeFileSync(new URL("../supabase/functions/_shared/cekirdek.mjs", import.meta.url),
   "// OTOMATİK ÜRETİLDİ: scripts/cekirdek-cikar.mjs · elle düzenlemeyin, public/index.html'i düzenleyin.\n" + blok + "\nexport default C;\n");
 console.log("cekirdek.mjs yazıldı:", blok.length, "karakter");

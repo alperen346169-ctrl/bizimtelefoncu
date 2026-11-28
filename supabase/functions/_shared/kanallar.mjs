@@ -2,8 +2,7 @@
 // Anahtarlar Netlify ortam değişkenlerinden okunur (koda asla yazılmaz).
 import C from "./cekirdek.mjs";
 import { durumGetir, olayEkle, ilkKezMi } from "./depo.mjs";
-
-const env = (k) => (globalThis.Netlify?.env?.get(k) ?? process.env[k] ?? "").trim();
+import { env } from "./ortam.mjs";
 const GRAPH = "https://graph.facebook.com/v21.0";
 
 export function bagliKanallar() {

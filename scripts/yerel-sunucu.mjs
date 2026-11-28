@@ -2,7 +2,7 @@
 // Veriler Netlify yerine bellekte tutulur (yalnızca deneme içindir).
 import http from "node:http";
 import { readFile } from "node:fs/promises";
-import { depoUreticiAyarla } from "../netlify/functions/_lib/depo.mjs";
+import { depoUreticiAyarla } from "../supabase/functions/_shared/depo.mjs";
 const veri = new Map();
 depoUreticiAyarla((ad) => ({
   async get(k, o) { const v = veri.get(ad + "|" + k); return v == null ? null : o?.type === "json" ? JSON.parse(v) : v; },
@@ -10,7 +10,7 @@ depoUreticiAyarla((ad) => ({
   async delete(k) { veri.delete(ad + "|" + k); },
   async list({ prefix = "" } = {}) { return { blobs: [...veri.keys()].filter((k) => k.startsWith(ad + "|" + prefix)).map((k) => ({ key: k.slice(ad.length + 1) })) }; },
 }));
-const api = (await import("../netlify/functions/api.mjs")).default;
+const { istekIsle: api } = await import("../supabase/functions/_shared/uygulama.mjs");
 const TUR = { html: "text/html; charset=utf-8", js: "text/javascript", png: "image/png", webmanifest: "application/manifest+json" };
 const port = Number(process.env.PORT || 8888);
 http.createServer(async (q, s) => {

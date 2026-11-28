@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { depoUreticiAyarla, depolariSifirla, tumOlaylar, geceYedegi, yedekListesi } from "../netlify/functions/_lib/depo.mjs";
-import C from "../netlify/functions/_lib/cekirdek.mjs";
+import { depoUreticiAyarla, depolariSifirla, tumOlaylar, geceYedegi, yedekListesi } from "../supabase/functions/_shared/depo.mjs";
+import C from "../supabase/functions/_shared/cekirdek.mjs";
 
 // Bellekte Netlify Blobs taklidi (onlyIfNew dahil); her çağrı gerçek ağ gibi biraz bekler
 const veri = new Map();
@@ -13,7 +13,7 @@ depoUreticiAyarla((ad) => ({
   async list({ prefix = "" } = {}) { await gecikme(); return { blobs: [...veri.keys()].filter((k) => k.startsWith(ad + "|" + prefix)).map((k) => ({ key: k.slice(ad.length + 1), etag: "x" })) }; },
 }));
 process.env.KURULUM_KODU = "kod-123";
-const api = (await import("../netlify/functions/api.mjs")).default;
+const { istekIsle: api } = await import("../supabase/functions/_shared/uygulama.mjs");
 
 async function cagir(yol, { method = "GET", govde, oturum, basliklar = {} } = {}) {
   const r = await api(new Request("https://site.test" + yol, { method, headers: { "content-type": "application/json", ...(oturum ? { authorization: "Bearer " + oturum } : {}), ...basliklar }, body: govde ? JSON.stringify(govde) : undefined }));
@@ -137,4 +137,19 @@ test("stok API ve mesaj botu", async () => {
   assert.equal(m.status, 200); assert.equal(m.j.tur, "devret");
   const dd = (await cagir("/api/durum", { oturum: yon })).j.durum;
   assert.equal(dd.mesajlar.at(-1).durum, "bekliyor");
+});
+
+test("Supabase yolu, CORS ve otomatik yedek anahtarı", async () => {
+  process.env.IZINLI_KOKEN = "https://kullanici.github.io";
+  process.env.YEDEK_ANAHTARI = "y".repeat(32);
+  const on = await api(new Request("https://x.supabase.co/functions/v1/api/saglik", { method: "OPTIONS", headers: { origin: "https://kullanici.github.io" } }));
+  assert.equal(on.status, 204); assert.equal(on.headers.get("access-control-allow-origin"), "https://kullanici.github.io");
+  const yabanci = await api(new Request("https://x.supabase.co/api/saglik", { headers: { origin: "https://kotu.example" } }));
+  assert.equal(yabanci.headers.get("access-control-allow-origin"), null);
+  const s = await api(new Request("https://x.supabase.co/api/saglik", { headers: { origin: "https://kullanici.github.io" } }));
+  assert.equal(s.status, 200); assert.equal((await s.json()).ok, true);
+  assert.equal((await cagir("/api/yedek", { basliklar: { "x-yedek-anahtari": "yanlis".padEnd(32, "x") } })).status, 401);
+  const y = await cagir("/api/yedek", { basliklar: { "x-yedek-anahtari": "y".repeat(32) } });
+  assert.equal(y.status, 200); assert.ok(y.j.olaylar.length > 40);
+  assert.equal((await cagir("/api/gece-yedegi", { method: "POST", basliklar: { "x-yedek-anahtari": "y".repeat(32) } })).status, 200);
 });

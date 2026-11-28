@@ -1,0 +1,3 @@
+# Panel kendi PIN oturumunu kullanır; Supabase'in JWT kontrolü bu fonksiyonda kapalıdır.
+[functions.api]
+verify_jwt = false

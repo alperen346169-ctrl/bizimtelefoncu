@@ -1,0 +1,56 @@
+# main dalına her yüklemede: testleri çalıştır, sunucuyu Supabase'e, paneli GitHub Pages'e yayınla.
+name: Yayınla
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: yayinla
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+
+  sunucu:
+    needs: test
+    runs-on: ubuntu-latest
+    if: ${{ vars.SUPABASE_PROJE != '' }}
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Sunucuyu yayınla
+        run: supabase functions deploy api --project-ref "${{ vars.SUPABASE_PROJE }}" --no-verify-jwt --use-api
+
+  panel:
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.yayin.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - id: yayin
+        uses: actions/deploy-pages@v4

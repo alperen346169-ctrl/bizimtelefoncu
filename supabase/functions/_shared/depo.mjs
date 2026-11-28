@@ -1,5 +1,5 @@
 // =====================================================================
-//  Kalıcı kayıt katmanı (Netlify Blobs)
+//  Kalıcı kayıt katmanı (anahtar-değer deposu: Supabase Postgres ya da Netlify Blobs)
 //
 //  Veri kaybolmasın diye tasarım:
 //   1. Her işlem "olaylar" deposunda AYRI ve DEĞİŞMEZ bir kayıttır:
@@ -12,11 +12,10 @@
 //   3. Gece yedeği (yedek-gece) her gün özetin bir kopyasını "yedekler"
 //      deposuna tarih adıyla koyar ve eski yedekleri silmez.
 // =====================================================================
-import { getStore } from "@netlify/blobs";
 import C from "./cekirdek.mjs";
 
-// Testlerde gerçek Netlify yerine bellekte çalışan depo kullanılır.
-let depoUret = (ad) => getStore({ name: ad, consistency: "strong" });
+// Platform depoyu başlangıçta tanıtır (depo-supabase.mjs ya da Netlify Blobs; testlerde bellek).
+let depoUret = () => { throw new Error("Depo tanımlanmadı: depoUreticiAyarla çağrılmalı."); };
 export function depoUreticiAyarla(f) { depoUret = f; onbellek = null; }
 const depolar = {};
 const depo = (ad) => (depolar[ad] ||= depoUret(ad));
