@@ -1,0 +1,13 @@
+{
+  "name": "bizim-telefoncu",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "cekirdek": "node scripts/cekirdek-cikar.mjs",
+    "test": "node scripts/cekirdek-cikar.mjs && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^10.0.0",
+    "@netlify/functions": "^4.0.0"
+  }
+}
