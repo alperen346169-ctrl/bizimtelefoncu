@@ -73,3 +73,39 @@ export async function ilanYaz(d, c, tur) {
   const sistem = `Bir telefon mağazası için ${tur === "sahibinden" ? "sahibinden.com ilanı" : tur === "durum" ? "WhatsApp durumu" : "Instagram gönderisi"} yazıyorsun. Verilen bilgileri değiştirme (fiyat, pil, değişen parça, garanti aynı kalsın), uydurma özellik ekleme. Samimi ama abartısız, "efendim" kullanan bir esnaf dili. Sadece metni döndür.`;
   return yzCagir({ sistem, icerik: [{ type: "text", text: JSON.stringify(tur === "sahibinden" ? hazir.sahibinden : hazir[tur]) }], maxTokens: 700 });
 }
+
+// Stok listesi (program ekranı fotoğrafı, Excel çıktısı, PDF) ya da tek cihaz fotoğrafı → botun stoğu satırları.
+// Görsel yalnızca bu istek için gönderilir, saklanmaz.
+export async function stokOku({ mime, base64, aciklama = "" }) {
+  if (!base64) throw new C.IslemHatasi("Dosya boş.");
+  const pdf = mime === "application/pdf";
+  if (!pdf && !/^image\/(jpeg|png|webp|gif)$/.test(mime)) throw new C.IslemHatasi("Bu dosya türü okunamıyor; fotoğraf, PDF ya da Excel (.xlsx) gönderin.");
+  if (base64.length > (pdf ? 14_000_000 : 6_500_000)) throw new C.IslemHatasi("Dosya çok büyük.");
+  const modeller = C.IPHONE_MODELLERI.map((m) => m.model).join(", ");
+  const sistem = `Bir telefon mağazasının stok listesini okuyorsun. Gelen şey bir stok programının ekran görüntüsü, Excel/PDF çıktısı, elle yazılmış fiyat listesi ya da tek bir cihazın fotoğrafı/Ayarlar ekranı olabilir.
+Yalnızca gerçekten gördüğün bilgiyi yaz; göremediğin alanı null bırak, tahmin etme, cihaz uydurma.
+Her cihaz satırı bir kayıttır; adet sütunu varsa "adet"e yaz. Toplam/ara toplam satırlarını ve başlıkları alma.
+Alış ve satış fiyatı ayrı sütunlardaysa yalnızca SATIŞ fiyatını "fiyat" olarak yaz; tek fiyat varsa onu yaz. Fiyatı TL tam sayı olarak yaz (32.500 → 32500).
+iPhone model adlarını şu biçimde yaz: ${modeller}. Pil sağlığı yüzde olarak "pil". "Sıfır/kapalı kutu" → "sifir", "ikinci el/2. el" → "ikinciel", "yenilenmiş" → "yenilenmis".
+Değişen parça açıkça yazıyorsa ${C.PARCALAR.join(", ")} adlarıyla "degisen" listesine yaz; "değişen yok" yazıyorsa boş liste; bilgi yoksa null.
+Yalnızca şu JSON'u döndür: {"tur":"liste"|"tek","kayitlar":[{"model":str,"marka":str|null,"hafiza":"128 GB"|null,"renk":str|null,"durum":"sifir"|"ikinciel"|"yenilenmis"|null,"pil":int|null,"fiyat":int|null,"adet":int|null,"degisen":[str]|null}]}`;
+  const blok = pdf ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: base64 } } : { type: "image", source: { type: "base64", media_type: mime, data: base64 } };
+  const x = jsonCikar(await yzCagir({ sistem, icerik: [blok, { type: "text", text: `Bu stoğu oku.${aciklama ? ` Gönderenin notu: "${String(aciklama).slice(0, 300)}"` : ""}` }], maxTokens: 6000 }));
+  const kayitlar = (Array.isArray(x.kayitlar) ? x.kayitlar : []).slice(0, 300).map((k) => {
+    const yazi = C.cihazBilgisiCoz([k.model, k.hafiza].filter(Boolean).join(" "));
+    return { model: yazi.model || String(k.model || "").trim(), marka: k.marka || yazi.marka || "", hafiza: k.hafiza || yazi.hafiza || "", renk: k.renk || "", durum: C.DURUMLAR[k.durum] ? k.durum : "",
+      pil: Number.isFinite(Number(k.pil)) && k.pil != null ? Math.round(Number(k.pil)) : null, fiyat: Math.max(0, Math.round(Number(k.fiyat) || 0)), adet: k.adet == null ? 1 : Math.max(0, Math.round(Number(k.adet) || 0)),
+      degisen: Array.isArray(k.degisen) ? k.degisen : null };
+  }).filter((k) => k.model && k.adet > 0);
+  return { tur: x.tur === "tek" ? "tek" : "liste", kayitlar };
+}
+
+// Ekipten gelen serbest notu müşteriye gidecek nazik bir mesaja çevirir (bilgiyi değiştirmeden)
+export async function cevapDuzenle(m, ham) {
+  const sistem = `Bir telefon mağazasının WhatsApp/Instagram asistanısın. Mağaza çalışanının müşteriye yazdığı kısa notu, müşteriye gönderilecek nazik bir mesaja çevir.
+Kurallar: mesajda "efendim" geçsin; samimi ama abartısız esnaf dili; en fazla 3 cümle; emoji serbest.
+Notta geçen fiyat, model, pil, saat gibi bilgileri DEĞİŞTİRME; notta olmayan hiçbir bilgi, söz ya da vaat (indirim, ayırtma, kargo, garanti) EKLEME.
+Sadece müşteriye gidecek metni döndür.`;
+  const t = await yzCagir({ sistem, icerik: [{ type: "text", text: `Müşterinin mesajı: "${String(m?.metin || "").slice(0, 500)}"\nÇalışanın notu: "${String(ham).slice(0, 500)}"` }], maxTokens: 300 });
+  return String(t || "").replace(/^["“]|["”]$/g, "").trim();
+}

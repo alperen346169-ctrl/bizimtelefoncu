@@ -23,9 +23,26 @@ Netlify ortam değişkenleri:
 | `IG_TOKEN`, `KANAL_SUBE_INSTAGRAM` | Instagram mesajları |
 | `FB_SAYFA_TOKEN`, `KANAL_SUBE_MESSENGER` | Facebook Messenger |
 | `TG_TOKEN`, `TG_GIZLI`, `KANAL_SUBE_TELEGRAM` | Telegram botu |
+| `WA_EKIP_SABLON` (isteğe bağlı `WA_SABLON_DIL`, varsayılan `tr`) | Mesaj asistanı: 24 saat penceresi kapalıyken ekibe soru gönderilen onaylı WhatsApp şablonunun adı (aşağıya bakın) |
+| `IG_GRAPH` | Instagram gönderilerini okuma adresi (varsayılan `https://graph.instagram.com`) |
 | `ANTHROPIC_API_KEY` (isteğe bağlı `YZ_MODEL`, `YZ_GUNLUK_SINIR`) | Akıllı asistanın yapay zekâ özellikleri: ekran görüntüsünden ve kimlikten alım formunu doldurma, serbest soru-cevap, ilan yazdırma. Tanımlı değilse bu özellikler kapalı kalır; fiyat önerisi, talep radarı, müşteri takibi, gün sonu özeti ve hazır sorular yine çalışır. |
 
 Netlify'da **Team login / SSO koruması açıksa kapatılmalı**, yoksa personel siteye giremez ve WhatsApp mesajları ulaşmaz. Ayar yeri: Project configuration > Access & security > Visitor access. Panelin kendi PIN girişi zaten var.
+
+## Mesaj asistanı (stok başka programdaysa)
+
+Dükkân stokta WinGSM gibi kendi programını kullanıyorsa panel **“Yalnızca mesaj asistanı”** olarak çalışır (ilk kurulumda ya da Ayarlar › Mesaj asistanı'ndan seçilir). Bot o programa bağlanmaz, API gerekmez; stoğu ekipten öğrenir:
+
+1. **Bilmediğini ekibe sorar.** Müşteri botun bilmediği bir cihazı sorunca bot müşteriye “bakıp dönüyorum” der ve soruyu Ayarlar'daki ekip numaralarına WhatsApp'tan `#numara` ile sorar. Ekipten biri soruyu “Yanıtla” deyip `var 32500` ya da `yok` yazar; bot müşteriye kurallara uygun cevabı gönderir ve bilgiyi 24 saat (ayarlanabilir) hatırlar. Pazarlık, şikâyet gibi mesajlar da ekibe iletilir; bunlara bot kendisi cevap vermez.
+2. **Stok listesi:** ekip stok ekranının fotoğrafını ya da Excel (.xlsx), CSV, PDF listesini botun numarasına atar. Fotoğraf ve PDF için `ANTHROPIC_API_KEY` gerekir; Excel ve CSV yapay zekâsız okunur. Yarım saatten sonra gelen yeni liste eskisinin yerine geçer, aynı anda atılan ekran görüntüleri birleşir.
+3. **Komutlar** (ekip numarasından): `geldi 13 pro 128 mavi pil 89 32500` · `satıldı 13 pro mavi` · `14 pro bitti` · `fiyat 13 pro 128 31500` · `stok` · `bekleyen` · `yardım`. Cevabın başına `!` konursa bot metni aynen iletir.
+4. **Instagram:** `IG_TOKEN` tanımlıysa ve ayar açıksa gece yedeğiyle birlikte gönderi açıklamalarından stok okunur (Botun stoğu sayfasından elle de çalıştırılabilir; “satıldı” yazan gönderiler alınmaz).
+
+Meta kuralları:
+- Bot bir ekip numarasına ancak o numara son 24 saat içinde bota yazdıysa serbest mesaj atabilir. Garantili yol: Meta'da onaylı bir *utility* şablonu açıp adını `WA_EKIP_SABLON` olarak tanımlamak. Gövde iki değişkenli olmalı, örnek: `Müşteri sorusu #{{1}}: {{2}} · Cevabınızı bu mesajı yanıtlayarak yazın.`
+- Aynı numarayı hem WhatsApp Business uygulamasında hem botta kullanma (coexistence) Türkiye numaralarında henüz açık olmayabilir; bot için ayrı bir hat açmak en sorunsuz yoldur.
+
+**Canlı deneme sayfası** (dükkânlara göstermek için): https://alperen346169-ctrl.github.io/bizimtelefoncu/bot-deneme.html — sonuna `?dukkan=Dükkân+Adı` eklenirse o dükkânın adıyla açılır.
 
 ## iPhone'a uygulama olarak ekleme
 
@@ -39,7 +56,7 @@ Telefoncu ikonu ana ekrana gelir ve uygulama tam ekran açılır. Her personel k
 
 ```bash
 npm install
-npm test                        # sunucu testleri (12 senaryo)
+npm test                        # sunucu testleri + mesaj asistanı senaryoları
 node scripts/yerel-sunucu.mjs   # yerel deneme: http://localhost:8888 (veriler bellekte)
 ```
 

@@ -155,6 +155,18 @@ const VARSAYILAN_AYAR = {
   api: { anahtar: "", aktif: false, fiyatGoster: true, rezervedeGoster: false },
   // Akıllı asistan: fiyat önerisi, müşteri takibi, gün sonu özeti
   yz: { hedefMarj: 12, minKar: 1500, yorumLinki: "", sahipTelefon: "", takip: true },
+  // Mesaj asistanı: dükkân başka program kullanıyorsa stoğu ekipten öğrenir
+  bot: {
+    panel: "tam",            // "tam" = bütün panel · "mesaj" = yalnızca mesaj asistanı (stok başka programda)
+    ekip: [],                // [{ ad, telefon, subeId }] botun soru soracağı ve komut alacağı WhatsApp numaraları
+    ekibeSor: true,          // bilmediği stok sorusunu ekibe WhatsApp'tan sorar
+    devretEkibe: true,       // pazarlık, şikâyet gibi cevaplayamadığı mesajları da ekibe iletir
+    ogrenmeSaat: 24,         // ekibin cevabı kaç saat boyunca geçerli
+    listeTam: false,         // stok listesi eksiksiz: listede olmayan model sorulunca "yok" der
+    instagram: false,        // Instagram gönderilerinden stok öğren
+    yzDuzelt: true,          // ekibin serbest cevabını (yapay zekâ bağlıysa) nazik bir mesaja çevir
+    bekletmeMetni: "Merhabalar efendim 😊 Hemen kontrol edip size dönüyorum 🙏",
+  },
 };
 
 // ---------------------------------------------------------------------
@@ -274,7 +286,7 @@ function bosDurum() {
     kurulum: false,
     ayar: klon(VARSAYILAN_AYAR),
     subeler: {}, personel: {}, kisiler: {},
-    cihazlar: {}, urunler: {},
+    cihazlar: {}, urunler: {}, vitrin: {},
     alimlar: {}, satislar: {}, servisler: {},
     kasa: [], cari: [], gunSonu: [], mesajlar: [],
     duyurular: [], hatlar: {}, talepler: [],
@@ -969,7 +981,15 @@ const ISLEYICILER = {
     const hedef = String(v.hedef || "").slice(0, 120), kullanici = String(v.kullanici || "").replace(/^@/, "").slice(0, 60);
     const eposta = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.eposta || "") ? String(v.eposta).slice(0, 120) : "";
     if (!metin || !(telefon || hedef || kullanici || eposta)) hata("Eksik mesaj.");
-    (d.mesajlar ||= []).push({ id: olay.id, t: olay.t, kanal, telefon, hedef, kullanici, eposta, ad: String(v.ad || "").slice(0, 80), metin: metin.slice(0, 1000), subeId: d.subeler[v.subeId] ? v.subeId : "", neden: String(v.neden || "").slice(0, 120), oneri: String(v.oneri || "").slice(0, 1500), hesap: String(v.hesap || "").slice(0, 80), durum: "bekliyor" });
+    const kayit = { id: olay.id, t: olay.t, kanal, telefon, hedef, kullanici, eposta, ad: String(v.ad || "").slice(0, 80), metin: metin.slice(0, 1000), subeId: d.subeler[v.subeId] ? v.subeId : "", neden: String(v.neden || "").slice(0, 120), oneri: String(v.oneri || "").slice(0, 1500), hesap: String(v.hesap || "").slice(0, 80), durum: "bekliyor" };
+    if (v.ekip && typeof v.ekip === "object") {
+      // Ekibe WhatsApp'tan sorulacak: kısa numara (#12) ile eşleşir
+      d.sayac.soru = (d.sayac.soru || 0) + 1;
+      const q = v.ekip.soru && v.ekip.soru.model ? v.ekip.soru : null;
+      kayit.ekip = { no: d.sayac.soru, tur: v.ekip.tur === "stok" ? "stok" : "devret", neden: String(v.ekip.neden || "").slice(0, 80), mesajIdleri: [], soruldu: null, kime: 0,
+        soru: q ? { model: String(q.model).slice(0, 60), hafiza: String(q.hafiza || "").slice(0, 10), renk: String(q.renk?.ad || q.renk || "").slice(0, 40), durum: DURUMLAR[q.durum] ? q.durum : "" } : null };
+    }
+    (d.mesajlar ||= []).push(kayit);
     if (d.mesajlar.length > 500) d.mesajlar.splice(0, d.mesajlar.length - 500);
   },
   // eski ad (WhatsApp webhook'u ve eski kayıtlar için)
@@ -981,6 +1001,77 @@ const ISLEYICILER = {
     if (v.metin) m.yanit = { metin: String(v.metin).slice(0, 1000), yontem: v.yontem === "api" ? "api" : "uygulama" };
   },
   "wa.kapat"(d, v, olay) { return ISLEYICILER["mesaj.cevap"](d, { id: v.id }, olay); },
+  // Soru ekibin WhatsApp'ına gönderildi (yanıt eşleştirmesi için giden mesaj kimlikleri)
+  "mesaj.ekibe"(d, v, olay) {
+    const m = (d.mesajlar || []).find((x) => x.id === v.id);
+    if (!m?.ekip) hata("Ekip sorusu bulunamadı.");
+    m.ekip.mesajIdleri = [...new Set([...(m.ekip.mesajIdleri || []), ...(v.mesajIdleri || []).map(String)])].slice(0, 12);
+    m.ekip.soruldu = m.ekip.soruldu || olay.t;
+    m.ekip.kime = Math.max(m.ekip.kime || 0, tamSayi(v.kime));
+    if (v.hata) m.ekip.hata = String(v.hata).slice(0, 200);
+  },
+  // Ekipten biri cevapladı: cevap müşteriye gitti, bilgi botun stoğuna öğrenildi
+  "mesaj.ekipCevap"(d, v, olay) {
+    const m = (d.mesajlar || []).find((x) => x.id === v.id);
+    if (!m) hata("Mesaj bulunamadı.");
+    if (m.durum !== "bekliyor") hata("Bu soru zaten cevaplandı.");
+    const metin = String(v.metin || "").trim(); if (!metin) hata("Cevap boş.");
+    m.durum = "cevaplandi"; m.kapatan = olay.u; m.kapatT = olay.t;
+    m.yanit = { metin: metin.slice(0, 1500), yontem: "ekip", ham: String(v.ham || "").slice(0, 500), kim: String(v.kim || "").slice(0, 60) };
+    for (const k of (Array.isArray(v.ogren) ? v.ogren : v.ogren ? [v.ogren] : []).slice(0, 6)) vitrinEkle(d, { ...k, kaynak: "ekip", kim: v.kim }, olay);
+  },
+
+  // ---- Botun stoğu (vitrin): ekipten, listeden ya da Instagram'dan öğrenilen cihazlar ----
+  "vitrin.kaydet"(d, v, olay) {
+    vitrinTemizle(d, olay.t);
+    const k = v.kayit || {};
+    if (k.id && d.vitrin[k.id]) {
+      const eski = d.vitrin[k.id];
+      const yeni = vitrinHazirla(d, { ...eski, ...k, kaynak: eski.kaynak }, olay);
+      d.vitrin[k.id] = { ...yeni, id: k.id, eklendi: eski.eklendi, guncellendi: olay.t };
+      return;
+    }
+    vitrinEkle(d, k, olay);
+  },
+  "vitrin.liste"(d, v, olay) {
+    vitrinTemizle(d, olay.t);
+    const kaynak = ["instagram", "komut"].includes(v.kaynak) ? v.kaynak : "liste";
+    const hazir = [];
+    for (const k of (v.kayitlar || []).slice(0, 400)) { try { hazir.push(vitrinHazirla(d, { ...k, kaynak, kim: k.kim || v.kim }, olay)); } catch {} }
+    if (!hazir.length && !v.degistir) hata("Listede tanınan cihaz yok.");
+    const sonParti = Object.values(d.vitrin).filter((x) => x.kaynak === "liste").sort((a, b) => (a.eklendi < b.eklendi ? 1 : -1))[0]?.parti;
+    const parti = kaynak === "liste" ? (v.degistir || !sonParti ? olay.id : sonParti) : "";
+    if (kaynak === "instagram") { for (const [id, x] of Object.entries(d.vitrin)) if (x.kaynak === "instagram") delete d.vitrin[id]; }
+    else if (kaynak === "liste" && v.degistir) {
+      // yeni tam liste: eski liste, ekip mesajları ve ekibin "var" cevapları yerini yeni listeye bırakır
+      const modeller = new Set(hazir.map((x) => sade(x.model)));
+      for (const [id, x] of Object.entries(d.vitrin)) if (["liste", "komut", "ekip"].includes(x.kaynak) && (x.var !== false || modeller.has(sade(x.model)))) delete d.vitrin[id];
+    }
+    const yukleme = olay.id;
+    for (const x of hazir) {
+      if (x.var !== false) yokBilgisiniSil(d, x);
+      const es = Object.values(d.vitrin).find((y) => y.kaynak === kaynak && y.var !== false && vitrinAnahtar(y) === vitrinAnahtar(x) && y.fiyat === x.fiyat && (y.pil ?? null) === (x.pil ?? null) && (kaynak !== "liste" || y.parti === parti));
+      if (es && kaynak === "liste" && es.yukleme !== yukleme) continue; // üst üste binen ekran görüntüsü: aynı satır
+      if (es) { es.adet = Math.min(999, (es.adet || 1) + (x.adet || 1)); es.guncellendi = olay.t; continue; }
+      const id = `v-${olay.id}-${Object.keys(d.vitrin).length}`;
+      d.vitrin[id] = { ...x, id, parti, yukleme, eklendi: olay.t, guncellendi: olay.t };
+    }
+    vitrinSinirla(d);
+    logEkle(d, olay, `Botun stoğu: ${hazir.length} cihaz (${VITRIN_KAYNAK[kaynak]})${v.degistir ? " · eski liste değişti" : ""}`);
+  },
+  "vitrin.sil"(d, v, olay) {
+    d.vitrin ||= {};
+    if (v.hepsi) { for (const [id, x] of Object.entries(d.vitrin)) if (!v.kaynak || x.kaynak === v.kaynak) delete d.vitrin[id]; logEkle(d, olay, "Botun stoğu temizlendi"); return; }
+    const ids = (Array.isArray(v.ids) ? v.ids : [v.id]).filter((id) => d.vitrin[id]);
+    if (!ids.length) hata("Kayıt bulunamadı.");
+    for (const id of ids) delete d.vitrin[id];
+  },
+  "vitrin.dus"(d, v, olay) {
+    const x = d.vitrin?.[v.id]; if (!x) hata("Kayıt bulunamadı.");
+    const n = Math.max(1, tamSayi(v.adet) || 1);
+    x.adet = (x.adet || 1) - n; x.guncellendi = olay.t;
+    if (x.adet <= 0) delete d.vitrin[v.id];
+  },
 
   "servis.durum"(d, v, olay) {
     const s = d.servisler[v.id]; if (!s) hata("Servis kaydı bulunamadı.");
@@ -1349,7 +1440,7 @@ const AKTARIM_ALANLARI = {
   alis: "Alış fiyatı", etiket: "Satış fiyatı", pil: "Pil %", kozmetik: "Kozmetik (7–10)", sube: "Şube", aciklama: "Not",
 };
 const ALAN_ANAHTAR = {
-  model: /model|urun ?ad|cihaz|aciklama ?1/, hafiza: /hafiza|gb|kapasite|depolama/, renk: /renk|color/, imei2: /imei ?2/, imei: /imei|seri/,
+  model: /model|urun ?ad|cihaz|stok ?ad|aciklama ?1|malzeme ?ad/, hafiza: /hafiza|gb|kapasite|depolama/, renk: /renk|color/, imei2: /imei ?2/, imei: /imei|seri/,
   durum: /durum|sifir|ikinci|kondisyon/, marka: /marka|brand/, alis: /alis|maliyet|gelis/, etiket: /satis|etiket|fiyat|liste/, pil: /pil|batarya|battery/,
   kozmetik: /kozmetik|kalite|grade|sinif/, sube: /sube|magaza|depo/, aciklama: /not|aciklama/,
 };
@@ -1679,6 +1770,7 @@ function soruCoz(metin) {
 
 
 function cihazSatiri(c) {
+  if (c.vitrin) return vitrinSatiri(c);
   const p = [c.hafiza, DURUMLAR[c.durum].toLocaleLowerCase("tr")];
   if (c.durum !== "sifir") {
     p.push(kozmetikSoz(c.kozmetik));
@@ -1688,6 +1780,21 @@ function cihazSatiri(c) {
   } else p.push(c.garanti === "apple" ? "Apple garantili" : "garantili");
   if (c.kayit !== "tr") p.push(KAYIT[c.kayit].toLocaleLowerCase("tr"));
   return `📱 ${c.model}${c.renk ? " " + c.renk : ""} · ${p.join(" · ")}${c.etiket ? ` — *${tl(c.etiket)}*` : ""}`;
+}
+// Botun stoğundaki (ekipten/listeden öğrenilen) cihaz: yalnızca bilinen bilgiler yazılır, uydurulmaz
+function vitrinSatiri(c, { adet = false } = {}) {
+  const p = [c.hafiza];
+  if (DURUMLAR[c.durum]) p.push(DURUMLAR[c.durum].toLocaleLowerCase("tr"));
+  if (c.durum !== "sifir") {
+    if (c.kozmetik != null) p.push(kozmetikSoz(c.kozmetik));
+    if (c.pil != null) p.push(`pil %${c.pil}`);
+    if (Array.isArray(c.degisen)) p.push(c.degisen.length ? `değişen: ${c.degisen.join(", ").toLocaleLowerCase("tr")}` : "değişen parça yok");
+  }
+  if (c.kutu) p.push("kutulu");
+  if (adet && (c.adet || 1) > 1) p.push(`${c.adet} adet`);
+  const ad = c.marka && c.marka !== "Apple" && !sade(c.model).startsWith(sade(c.marka)) ? `${c.marka} ${c.model}` : c.model;
+  const ek = p.filter(Boolean);
+  return `📱 ${ad}${c.renk ? " " + c.renk : ""}${ek.length ? " · " + ek.join(" · ") : ""}${c.etiket ? ` — *${tl(c.etiket)}*` : ""}${c.link ? `\n📸 ${c.link}` : ""}`;
 }
 function subeKunyesi(s) {
   if (!s) return "";
@@ -1708,11 +1815,14 @@ const RE = {
 };
 
 // WhatsApp cevap motoru · subeId: mesajın geldiği numaranın şubesi
-function musteriCevabi(d, metin, { subeId, fiyat = true } = {}) {
+// tur: "cevap" (bot cevapladı) · "ekibe" (stoğu bilmiyor, ekibe sorulmalı) · "devret" (insana bırak)
+function musteriCevabi(d, metin, { subeId, fiyat = true, simdi = new Date() } = {}) {
   const t = " " + sade(metin).replace(/['’`]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ") + " ";
   const subeler = Object.values(d.subeler).filter((s) => s.aktif);
   const bu = d.subeler[subeId] || subeler[0];
   const diger = subeler.filter((s) => s.id !== bu?.id);
+  const bot = botAyar(d);
+  const bilinmiyor = stokBilinmiyorMu(d); // stok başka programda: bot her cihazı bilmez, bilmediğini ekibe sorar
   const devret = (neden) => ({ tur: "devret", anlasildi: false, neden, metin: "", cihazlar: [] });
   const cevap = (govde, cihazlar = []) => ({ tur: "cevap", anlasildi: true, metin: govde, cihazlar });
   if (RE.pazarlik.test(t)) return devret("Pazarlık / son fiyat");
@@ -1729,36 +1839,47 @@ function musteriCevabi(d, metin, { subeId, fiyat = true } = {}) {
   if (RE.garanti.test(t) && !parcalar.length) { parcalar.push("İkinci el cihazlarımızda 1 ay dükkân garantimiz var efendim ✅ Sıfır cihazlar Apple Türkiye garantilidir."); bilgi = true; }
   if (RE.odeme.test(t)) { parcalar.push(d.ayar.taksitMetni || "Nakit, kredi kartı ve havale/EFT ile ödeme alıyoruz efendim 💳"); bilgi = true; }
 
-  const stokta = Object.values(d.cihazlar).filter((c) => c.stok === "stokta");
+  const stokta = botStogu(d, simdi);
   const listele = (dizi) => dizi.sort((a, b) => (a.etiket || 0) - (b.etiket || 0)).slice(0, 4).map(cihazSatiri).join("\n");
   const subeyeGore = (dizi, baslikBu, baslikDiger) => {
-    const burada = dizi.filter((c) => c.subeId === bu?.id);
+    const burada = dizi.filter((c) => c.subeId === bu?.id || (c.vitrin && !c.subeId));
     if (burada.length) return `${baslikBu}\n${listele(burada)}`;
     const orada = diger.map((s) => [s, dizi.filter((c) => c.subeId === s.id)]).find(([, x]) => x.length);
     if (orada) return `${baslikDiger(orada[0])}\n${listele(orada[1])}\n\n${subeKunyesi(orada[0])}`;
     return null;
   };
+  const ekibe = (soru, ek = "", cihazlar = []) => ({ tur: "ekibe", anlasildi: true, neden: "Stokta mı bilinmiyor", metin: "", soru,
+    bekletme: [bot.bekletmeMetni, ek, ...parcalar].filter(Boolean).join("\n\n"), cihazlar });
 
   const s = soruCoz(metin);
   if (s.model) {
     const ayni = stokta.filter((c) => sade(c.model) === sade(s.model));
-    const tam = ayni.filter((c) => (!s.hafiza || c.hafiza === s.hafiza) && (!s.durum || c.durum === s.durum) && (!s.renk || sade(c.renk).includes(sade(s.renk.halk)) || sade(c.renk).includes(sade(s.renk.apple))));
+    const tam = ayni.filter((c) => (!s.hafiza || c.hafiza === s.hafiza) && (!s.durum || (c.vitrin && !c.durum) || c.durum === s.durum) && (!s.renk || sade(c.renk).includes(sade(s.renk.halk)) || sade(c.renk).includes(sade(s.renk.apple))));
     const istenen = [s.model, s.renk?.ad, s.hafiza, s.durum ? DURUMLAR[s.durum].toLocaleLowerCase("tr") : ""].filter(Boolean).join(" ");
     let govde = subeyeGore(tam, `Merhabalar efendim 😊 Evet, ${bu?.ad} mağazamızda ${istenen} mevcut:`, (o) => `Merhabalar efendim, ${bu?.ad} mağazamızda şu an yok ama ✨ *${o.ad} mağazamızda mevcut:*`);
-    if (!govde && ayni.length) govde = subeyeGore(ayni, `Merhabalar efendim, ${istenen} şu an yok 🙏 ${bu?.ad} mağazamızdaki diğer ${s.model} seçenekleri:`, (o) => `Merhabalar efendim, ${istenen} şu an yok 🙏 ✨ *${o.ad} mağazamızda* şu ${s.model} seçenekleri var:`);
-    if (!govde) govde = `Merhabalar efendim, ${s.model} şu an iki mağazamızda da kalmadı 🙏 Benzer bir model isterseniz yazabilirsiniz.`;
+    if (!govde) {
+      const yok = yokBilgisi(d, s, simdi);
+      // Bot bu cihazı bilmiyor: ekibe sor, müşteriye "bakıp dönüyorum" de (bildiği diğer seçenekleri de yaz)
+      if (!yok && bilinmiyor) return ekibe(soruOzeti(s), ayni.length ? `Şu an elimizde olan diğer ${s.model} seçenekleri:\n${listele(ayni)}` : "", ayni);
+      if (ayni.length) govde = subeyeGore(ayni, `Merhabalar efendim, ${istenen} şu an yok 🙏 ${bu?.ad} mağazamızdaki diğer ${s.model} seçenekleri:`, (o) => `Merhabalar efendim, ${istenen} şu an yok 🙏 ✨ *${o.ad} mağazamızda* şu ${s.model} seçenekleri var:`);
+      if (!govde) govde = yok || bilinmiyor
+        ? `Merhabalar efendim, ${istenen} şu an elimizde yok 🙏 Benzer bir model isterseniz yazabilirsiniz.`
+        : `Merhabalar efendim, ${s.model} şu an ${subeler.length > 1 ? "iki mağazamızda da" : "mağazamızda"} kalmadı 🙏 Benzer bir model isterseniz yazabilirsiniz.`;
+    }
     parcalar.unshift(govde);
     if (konumIste && !govde.includes("📍")) parcalar.push(subeKunyesi(bu));
     return cevap(parcalar.join("\n\n"), tam.length ? tam : ayni);
   }
   if (RE.android.test(t)) {
     const marka = ["samsung", "xiaomi", "redmi", "huawei", "oppo", "honor", "realme"].find((m) => t.includes(m) || (m === "samsung" && t.includes("galaxy")));
-    const liste = stokta.filter((c) => c.marka !== "Apple" && (!marka || sade(c.marka) === marka));
-    parcalar.unshift(subeyeGore(liste, `Merhabalar efendim 😊 ${bu?.ad} mağazamızda mevcut olanlar:`, (o) => `Merhabalar efendim, ${bu?.ad} mağazamızda yok ama ✨ *${o.ad} mağazamızda var:*`) || "Merhabalar efendim, şu an bu markada stoğumuz yok 🙏 Ağırlıklı olarak iPhone çalışıyoruz.");
+    const liste = stokta.filter((c) => c.marka !== "Apple" && (!marka || sade(c.marka) === marka || (marka === "redmi" && sade(c.marka) === "xiaomi")));
+    const govde = subeyeGore(liste, `Merhabalar efendim 😊 ${bu?.ad} mağazamızda mevcut olanlar:`, (o) => `Merhabalar efendim, ${bu?.ad} mağazamızda yok ama ✨ *${o.ad} mağazamızda var:*`);
+    if (!govde && bilinmiyor) { const a = androidCoz(" " + t + " "); return ekibe(a ? { model: a.model, hafiza: soruCoz(metin).hafiza || "", renk: "", durum: "" } : null, "", []); }
+    parcalar.unshift(govde || "Merhabalar efendim, şu an bu markada stoğumuz yok 🙏 Ağırlıklı olarak iPhone çalışıyoruz.");
     return cevap(parcalar.join("\n\n"), liste);
   }
   if (RE.aksesuar.test(t)) {
-    const puan = (u) => sade(u.ad + " " + u.kategori).replace(/[()]/g, "").split(" ").filter((w) => w.length > 1 && t.includes(" " + w.replace(/s$/, ""))).length;
+    const puan = (u) => sade(u.ad + " " + (u.kategori || "")).replace(/[()]/g, "").split(" ").filter((w) => w.length > 1 && t.includes(" " + w.replace(/s$/, ""))).length;
     const adaylar = Object.values(d.urunler).filter((u) => u.aktif !== false && puan(u) > 0);
     const enIyi = Math.max(0, ...adaylar.map(puan));
     const urunler = adaylar.filter((u) => puan(u) === enIyi);
@@ -1767,6 +1888,9 @@ function musteriCevabi(d, metin, { subeId, fiyat = true } = {}) {
       parcalar.unshift(`Merhabalar efendim 😊\n${urunler.slice(0, 6).map(satir).join("\n")}`);
       return cevap(parcalar.join("\n\n"));
     }
+    const vit = stokta.filter((c) => c.vitrin && !modelBilgi(c.model) && puan({ ad: c.model }) > 0);
+    if (vit.length) { parcalar.unshift(`Merhabalar efendim 😊 Mevcut:\n${listele(vit)}`); return cevap(parcalar.join("\n\n"), vit); }
+    if (bilinmiyor) { const a = appleDigerCoz(t); return ekibe(a ? { model: a.model, hafiza: "", renk: "", durum: "" } : null); }
   }
   // Selam / kısa karşılama: cevapla
   if (!bilgi && !konumIste && /^ ?(sa|sa as|selam|selamlar|slm|selamun aleykum|selamin aleykum|s a|merhaba|merhabalar|mrb|mrb lar|iyi gunler|iyi aksamlar|gunaydin|hayirli isler|kolay gelsin|hey|alo)( (abi|abla|hocam|kardes|efendim|usta))? ?$/.test(t)) {
@@ -1778,6 +1902,547 @@ function musteriCevabi(d, metin, { subeId, fiyat = true } = {}) {
   return devret("Bot anlayamadı");
 }
 
-return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, OPERATORLER, HAT_ISLEM, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, IZINLER, kisiIzni, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, stokDetayMetni, stokToptanMetni, stokAdetMetni, stokImeiMetni, csvYap, tabloCoz, AKTARIM_ALANLARI, sutunTahmin, aktarimSatiri, fiyatOnerisi, indirimOnerileri, talepRadari, alimRiskleri, TAKIP_TURLERI, takipListesi, gunSonuOzeti, ilanMetinleri, yeniGelenlerMetni, komutCoz, soruCevapla, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, subeKunyesi, musteriCevabi };
+// =====================================================================
+//  MESAJ ASİSTANI · botun stoğu (vitrin) ve ekip hattı
+//  Dükkân stokta başka bir program (WinGSM vb.) kullanıyorsa bot o programa
+//  bağlanmaz. Stoğu ekipten öğrenir: WhatsApp'tan atılan stok ekranı
+//  fotoğrafı / Excel listesi, "geldi / satıldı" mesajları ve bilmediği
+//  müşteri sorularına ekibin verdiği cevaplar. Emin olmadığı fiyatı söylemez.
+// =====================================================================
+const VITRIN_KAYNAK = { liste: "Stok listesi", komut: "Ekip mesajı", ekip: "Ekibin cevabı", instagram: "Instagram", panel: "Panelden" };
+const botAyar = (d) => ({ ...VARSAYILAN_AYAR.bot, ...(d?.ayar?.bot || {}) });
+const stokBilinmiyorMu = (d) => { const b = botAyar(d); return b.panel === "mesaj" && !b.listeTam; };
+const isoZaman = (x) => (x instanceof Date ? x.toISOString() : String(x || new Date().toISOString()));
+const zamanMs = (x) => (x instanceof Date ? x.getTime() : Date.parse(x || 0));
+
+// Ekip: botun soru sorduğu ve komut aldığı WhatsApp numaraları
+function ekipUyesi(d, telefon) {
+  const no = telefonDuzenle(telefon);
+  if (!no) return null;
+  return botAyar(d).ekip.find((e) => e && e.aktif !== false && telefonDuzenle(e.telefon) === no) || null;
+}
+function ekipListesi(d, subeId) {
+  const hepsi = botAyar(d).ekip.filter((e) => e && e.aktif !== false && telefonDuzenle(e.telefon));
+  const sube = hepsi.filter((e) => !e.subeId || !subeId || e.subeId === subeId);
+  return sube.length ? sube : hepsi;
+}
+
+// ---------- botun stoğu ----------
+const VITRIN_SINIR = 600;
+function vitrinHazirla(d, x = {}, olay) {
+  let model = String(x.model || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!model) hata("Model gerekli.");
+  const mb = modelBilgi(model) || modelBilgi(soruCoz(model).model || "");
+  if (mb) model = mb.model;
+  const hm = String(x.hafiza || "").match(/(\d+)\s*(gb|tb)?/i);
+  const hafiza = hm ? `${hm[1]} ${(hm[2] || (Number(hm[1]) <= 2 ? "TB" : "GB")).toUpperCase()}` : "";
+  const renk = renkNormal(mb, x.renk);
+  const pil = x.pil === "" || x.pil == null || !Number.isFinite(Number(x.pil)) ? null : Math.max(0, Math.min(100, Math.round(Number(x.pil))));
+  const bitis = x.bitis && !Number.isNaN(Date.parse(x.bitis)) ? new Date(x.bitis).toISOString() : null;
+  return {
+    marka: String(x.marka || (mb || /iphone|ipad|airpods|apple|watch|macbook/i.test(model) ? "Apple" : "")).slice(0, 30),
+    model, hafiza, renk, durum: DURUMLAR[x.durum] ? x.durum : "",
+    pil: pil >= 1 ? pil : null,
+    kozmetik: kozmetikPuan(x.kozmetik),
+    degisen: Array.isArray(x.degisen) ? [...new Set(x.degisen.map((p) => PARCALAR.find((q) => sade(q) === sade(p))).filter(Boolean))] : null,
+    kutu: x.kutu === true ? true : x.kutu === false ? false : null,
+    fiyat: Math.max(0, Math.min(10_000_000, Math.round(sayiCoz(x.fiyat)))),
+    adet: x.adet == null || x.adet === "" ? 1 : Math.max(0, Math.min(999, tamSayi(x.adet))),
+    var: x.var !== false,
+    subeId: d.subeler[x.subeId] ? x.subeId : "",
+    kaynak: VITRIN_KAYNAK[x.kaynak] ? x.kaynak : "panel",
+    bitis,
+    link: /^https:\/\/[^\s"'<>]{4,200}$/.test(String(x.link || "")) ? String(x.link) : "",
+    not: String(x.not || "").slice(0, 200), kim: String(x.kim || "").slice(0, 60),
+  };
+}
+function renkNormal(mb, x) {
+  const renk = String(x || "").replace(/\s+/g, " ").trim().slice(0, 40);
+  if (!mb || !renk) return renk;
+  return mb.renkler.find((r) => [r.ad, r.halk, r.apple].some((y) => sade(y) === sade(renk)) || sade(renk).startsWith(sade(r.halk) + " "))?.ad || renk;
+}
+const renkSade = (r) => sade(String(r || "").split(" (")[0]).trim();
+const vitrinAnahtar = (x) => [sade(x.model), x.hafiza || "", renkSade(x.renk), x.durum || ""].join("|");
+const renkUyar = (a, b) => { const x = renkSade(a), y = renkSade(b); return !!x && !!y && (x === y || sade(a).includes(y) || sade(b).includes(x)); };
+// "yok" bilgisi bu cihazı kapsıyor mu (13 Pro yok → 13 Pro 256 mavi de yok)
+const yokKapsar = (yok, x) => sade(yok.model) === sade(x.model) && (!yok.hafiza || yok.hafiza === x.hafiza) && (!yok.renk || renkUyar(yok.renk, x.renk)) && (!yok.durum || !x.durum || yok.durum === x.durum);
+function vitrinTemizle(d, t) { d.vitrin ||= {}; for (const [id, x] of Object.entries(d.vitrin)) if (x.bitis && x.bitis <= t) delete d.vitrin[id]; }
+function vitrinSinirla(d) {
+  const l = Object.values(d.vitrin);
+  if (l.length > VITRIN_SINIR) l.sort((a, b) => (a.guncellendi < b.guncellendi ? -1 : 1)).slice(0, l.length - VITRIN_SINIR).forEach((x) => delete d.vitrin[x.id]);
+}
+function yokBilgisiniSil(d, x) { for (const [id, y] of Object.entries(d.vitrin)) if (y.var === false && sade(y.model) === sade(x.model) && (!y.hafiza || !x.hafiza || y.hafiza === x.hafiza)) delete d.vitrin[id]; }
+function yeniVitrinId(d, olay) { let n = 0; while (d.vitrin[`v-${olay.id}-${n}`]) n++; return `v-${olay.id}-${n}`; }
+function vitrinEkle(d, k, olay) {
+  d.vitrin ||= {};
+  const x = vitrinHazirla(d, k, olay);
+  if (x.var) yokBilgisiniSil(d, x);
+  else for (const [id, y] of Object.entries(d.vitrin)) if (y.var !== false && ["ekip", "komut"].includes(y.kaynak) && yokKapsar(x, y)) delete d.vitrin[id];
+  const es = Object.values(d.vitrin).find((y) => y.kaynak === x.kaynak && (y.var !== false) === x.var && vitrinAnahtar(y) === vitrinAnahtar(x));
+  if (es && x.kaynak === "komut" && x.var) {
+    es.adet = Math.min(999, (es.adet || 1) + (x.adet || 1));
+    for (const a of ["fiyat", "pil", "kozmetik", "degisen", "kutu", "link"]) if (x[a] != null && x[a] !== "" && x[a] !== 0) es[a] = x[a];
+    es.guncellendi = olay.t; return es;
+  }
+  if (es && ["ekip", "komut"].includes(x.kaynak)) { Object.assign(es, x, { id: es.id, eklendi: es.eklendi, guncellendi: olay.t }); return es; }
+  const id = yeniVitrinId(d, olay);
+  d.vitrin[id] = { ...x, id, eklendi: olay.t, guncellendi: olay.t };
+  vitrinSinirla(d);
+  return d.vitrin[id];
+}
+const vitrinCihaz = (x) => ({ id: x.id, vitrin: true, tur: "telefon", marka: x.marka || "Apple", model: x.model, hafiza: x.hafiza || "", renk: x.renk || "", durum: x.durum || "",
+  pil: x.pil ?? null, kozmetik: x.kozmetik ?? null, degisen: x.degisen ?? null, kutu: x.kutu ?? null, etiket: x.fiyat || 0, subeId: x.subeId || "", kaynak: x.kaynak, link: x.link || "", adet: x.adet ?? 1, stok: "stokta" });
+// Botun cevap verirken baktığı stok: paneldeki stok + öğrenilen (süresi dolmamış) cihazlar
+function botStogu(d, simdi = new Date()) {
+  const t = isoZaman(simdi);
+  const panel = Object.values(d.cihazlar || {}).filter((c) => c.stok === "stokta");
+  const vit = Object.values(d.vitrin || {}).filter((x) => x.var !== false && (x.adet ?? 1) > 0 && (!x.bitis || x.bitis > t)).map(vitrinCihaz);
+  return [...panel, ...vit];
+}
+function vitrinListesi(d, simdi = new Date()) {
+  const t = isoZaman(simdi);
+  return Object.values(d.vitrin || {}).filter((x) => !x.bitis || x.bitis > t)
+    .sort((a, b) => (a.var === b.var ? 0 : a.var ? -1 : 1) || a.model.localeCompare(b.model, "tr") || (a.hafiza || "").localeCompare(b.hafiza || "", "tr", { numeric: true }) || (a.fiyat || 0) - (b.fiyat || 0));
+}
+function yokBilgisi(d, s, simdi) {
+  const t = isoZaman(simdi);
+  const q = { model: s.model, hafiza: s.hafiza || "", renk: s.renk?.ad || s.renk || "", durum: s.durum || "" };
+  return Object.values(d.vitrin || {}).find((x) => x.var === false && (!x.bitis || x.bitis > t) && sade(x.model) === sade(q.model)
+    && (!x.hafiza || x.hafiza === q.hafiza) && (!x.renk || (q.renk && renkUyar(x.renk, q.renk))) && (!x.durum || !q.durum || x.durum === q.durum)) || null;
+}
+const soruOzeti = (s) => ({ model: s.model, hafiza: s.hafiza || "", renk: s.renk?.ad || "", durum: s.durum || "" });
+function vitrinEslesen(d, x, simdi = new Date()) {
+  const t = isoZaman(simdi);
+  return Object.values(d.vitrin || {}).filter((y) => y.var !== false && (!y.bitis || y.bitis > t) && sade(y.model) === sade(x.model)
+    && (!x.hafiza || y.hafiza === x.hafiza) && (!x.renk || renkUyar(y.renk, x.renk)) && (!x.durum || !y.durum || y.durum === x.durum) && (!x.pil || !y.pil || y.pil === x.pil))
+    .sort((a, b) => (a.guncellendi < b.guncellendi ? 1 : -1));
+}
+// Yeni bir tam liste mi (son liste yüklemesinden 30 dk geçti) yoksa aynı listenin devamı mı (üst üste ekran görüntüleri)
+function listeYeniMi(d, simdi = new Date()) {
+  const son = Object.values(d.vitrin || {}).filter((x) => x.kaynak === "liste").reduce((a, x) => (x.guncellendi > a ? x.guncellendi : a), "");
+  return !son || zamanMs(simdi) - Date.parse(son) > 30 * 60e3;
+}
+
+// ---------- serbest yazıdan cihaz bilgisi ("13 pro 128 mavi pil 89 değişen yok 32.500") ----------
+function ilanFiyati(t) {
+  const al = (x) => { const y = String(x).trim(); const b = y.match(/^(\d+(?:[.,]\d+)?)\s*(bin|k)$/); return b ? Math.round(parseFloat(b[1].replace(",", ".")) * 1000) : Number(y.replace(/[.,]/g, "")); };
+  const etiketli = t.match(/(?:satis|fiyat|fiyati|fiyatimiz|etiket)\s*[:=]?\s*(\d+(?:[.,]\d+)?\s*(?:bin|k)\b|\d{1,3}(?:[.,]\d{3})+(?!\d)|\d{4,7}(?!\d))/);
+  if (etiketli) { const n = al(etiketli[1]); if (n >= 500 && n <= 5e6) return n; }
+  const hepsi = [...t.matchAll(/(?<![\d.,%])(\d+(?:[.,]\d+)?\s*(?:bin|k)\b|\d{1,3}(?:[.,]\d{3})+(?![\d])|\d{4,7}(?![\d]))/g)].map((m) => al(m[1])).filter((n) => n >= 500 && n <= 5e6);
+  return hepsi.length ? hepsi[hepsi.length - 1] : 0;
+}
+const PARCA_SOZ = [[/on kamera/, "Ön kamera"], [/arka kamera|kamera/, "Arka kamera"], [/arka kapak|arka cam|kapak|arka/, "Arka kapak"], [/ekran|lcd/, "Ekran"], [/batarya|pil/, "Batarya"],
+  [/kasa/, "Kasa"], [/soket|sarj/, "Şarj soketi"], [/hoparlor/, "Hoparlör"], [/face ?id/, "Face ID"], [/anakart/, "Anakart"]];
+function degisenCoz(t) {
+  if (/degisen (parca |parcasi )?yok|degisen bir sey yok|parca degisimi yok|degismemis|hic degisen|full orijinal|orijinal parca|orjinal parca|parcalari orijinal|parcalar orijinal|her sey orijinal|hepsi orijinal/.test(t)) return [];
+  const bul = [];
+  const ekle = (x) => { for (const [re, ad] of PARCA_SOZ) if (re.test(x)) { if (!bul.includes(ad)) bul.push(ad); return; } };
+  for (const m of t.matchAll(/([a-z]+(?: [a-z]+)?)\s+(?:degismis|degisti|degisen|degistirildi|degistirilmis|degisimli|degisimi var)/g)) ekle(m[1]);
+  const d2 = t.match(/degisen(?: parca| parcalar)?\s*[:=]?\s*((?:[a-z]+(?:\s*,\s*|\s+ve\s+|\s+))+)/);
+  if (d2) for (const p of d2[1].split(/,|\sve\s|\s/)) if (p.trim()) ekle(p.trim());
+  return bul.length ? bul : null;
+}
+const MARKA_SOZ = { samsung: "Samsung", galaxy: "Samsung", xiaomi: "Xiaomi", redmi: "Redmi", poco: "Poco", huawei: "Huawei", oppo: "Oppo", honor: "Honor", realme: "Realme", pixel: "Google", google: "Google", vivo: "Vivo", tecno: "Tecno", infinix: "Infinix", oneplus: "OnePlus" };
+const MODEL_DUR = /^((32|64|128|256|512)(gb)?|\d+(gb|tb)|gb|tb|siyah|beyaz|mavi|yesil|mor|gri|gumus|altin|pembe|kirmizi|sari|turuncu|lacivert|krem|bej|titanyum|pil|batarya|sifir|ikinci|el|kutulu|kutusuz|temiz|geldi|satildi|fiyat|fiyati|var|yok|tl|adet|tane|x\d+|\d{4,}|%\d+|ve|ile|degisen)$/;
+function androidCoz(t) {
+  const k = sade(t).trim().split(/\s+/);
+  const i = k.findIndex((w) => MARKA_SOZ[w]);
+  if (i < 0) return null;
+  const parca = [];
+  for (let j = i + 1; j < k.length && parca.length < 4; j++) { if (MODEL_DUR.test(k[j])) break; if (!(parca.length === 0 && k[j] === "galaxy")) parca.push(k[j]); }
+  if (!parca.length) return null;
+  const marka = MARKA_SOZ[k[i]];
+  const ad = parca.map((w) => (/^[a-z]\d/.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(" ");
+  return { marka, model: (marka === "Samsung" ? "Galaxy " : marka === "Google" ? "Pixel " : marka + " ") + ad };
+}
+function appleDigerCoz(t) {
+  const x = sade(t);
+  let m = x.match(/\bairpods?\s*(pro\s*\d?|max|\d)?/);
+  if (m) return { marka: "Apple", model: ("AirPods " + (m[1] || "").replace(/pro\s*(\d)/, "Pro $1").replace(/^pro$/, "Pro").replace("max", "Max")).trim() };
+  m = x.match(/\bipad\s*(air|pro|mini)?\s*(\d{1,2})?/);
+  if (m) return { marka: "Apple", model: ["iPad", m[1] && m[1][0].toUpperCase() + m[1].slice(1), m[2]].filter(Boolean).join(" ") };
+  m = x.match(/\b(apple )?watch\s*(ultra|se|series)?\s*(\d{1,2})?/);
+  if (m && (m[1] || m[2] || m[3])) return { marka: "Apple", model: ["Apple Watch", m[2] && m[2][0].toUpperCase() + m[2].slice(1), m[3]].filter(Boolean).join(" ") };
+  return null;
+}
+function cihazBilgisiCoz(metin) {
+  const ham = String(metin || "").replace(/#\S+/g, " ");
+  const t = " " + sade(ham).replace(/['’`]/g, "").replace(/[^a-z0-9%.,+\n ]/g, " ").replace(/[ \t]+/g, " ") + " ";
+  const fiyat = ilanFiyati(t);
+  const pm = t.match(/%\s?(\d{2,3})(?!\d)/) || t.match(/(?:pil|batarya|saglik|sagligi|kondisyon)\s*(?:sagligi\s*)?[:=]?\s*%?\s?(\d{2,3})(?![\d.,])/) || t.match(/(?<![\d.,])(\d{2,3})\s*(?:pil|batarya|saglik)/);
+  const pilN = pm ? Number(pm[1]) : 0;
+  const am = t.match(/(?<![\d.,])(\d{1,3})\s*(?:adet|tane|ad\b|pcs)/) || t.match(/\bx\s?(\d{1,3})\b/);
+  const kozmetik = /kusursuz|sifir gibi|yeni gibi|jilet|hatasiz/.test(t) ? 10 : /mukemmel/.test(t) ? 9.5 : /cok temiz|tertemiz/.test(t) ? 9
+    : /hafif iz|ufak iz|minik iz|az iz/.test(t) ? 8 : /kullanim izi|izli/.test(t) ? 7.5 : /cizik/.test(t) ? 7 : / temiz /.test(t) ? 8.5 : null;
+  const kutu = /kutusuz/.test(t) ? false : /kutulu|kutusu var|kutu fatura|full kutu|fullkutu|kutusuyla/.test(t) ? true : null;
+  // fiyat, pil ve adet sayılarını çıkar; geri kalanı model/hafıza/renk/durum için
+  const k = t.replace(/(?<![\d])\d+(?:[.,]\d+)?\s*(?:bin|k)\b/g, " ").replace(/(?<![\d])\d{1,3}(?:[.,]\d{3})+(?![\d])/g, " ").replace(/(?<![\d])\d{4,7}(?![\d])/g, " ")
+    .replace(/%\s?\d{2,3}/g, " ").replace(/(pil|batarya|saglik|sagligi)\s*[:=]?\s*\d{2,3}/g, " $1 ").replace(/(?<![\d])\d{2,3}\s*(pil|batarya)/g, " $1 ").replace(/\d{1,3}\s*(adet|tane)/g, " ")
+    .replace(/sifir gibi|yeni gibi/g, " ").replace(/yeni geldi/g, " geldi ").replace(/\b(\d{2})\s?pm\b/g, "$1 pro max").replace(/\b(\d{2})\s?p\b/g, "$1 pro");
+  const diger = appleDigerCoz(k);
+  const q = soruCoz(diger ? k.replace(/airpods?|ipad|watch/g, " ").replace(/\b\d{1,2}\b(?!\s?(gb|tb))/g, " ") : k);
+  let model = diger ? null : q.model, marka = model ? "Apple" : "";
+  if (!model && diger) ({ model, marka } = diger);
+  if (!model) { const a = androidCoz(k); if (a) ({ model, marka } = a); }
+  return { model: model || null, marka, hafiza: q.hafiza || "", renk: q.renk ? (q.model ? q.renk.ad : q.renk.halk) : "", durum: q.durum || "",
+    pil: pilN >= 50 && pilN <= 100 ? pilN : null, fiyat, adet: am ? Number(am[1]) : null, degisen: degisenCoz(t), kozmetik, kutu };
+}
+// Instagram ilanı / gönderi açıklaması → cihaz (satıldıysa yok sayılır)
+function ilanCoz(metin) {
+  const t = String(metin || "");
+  if (/sat[ıi]ld[ıi]|sold|rezerve|kapora al[ıi]nd[ıi]/i.test(t)) return null;
+  const k = cihazBilgisiCoz(t.slice(0, 800));
+  return k.model ? k : null;
+}
+
+// ---------- ekipten gelen mesaj: komut mu, müşteri sorusunun cevabı mı ----------
+const KOMUT_SOZ = {
+  satildi: /(^| )(satildi|sattik|sattim|satti|satis yapildi|satildi gitti)( |$)/,
+  bitti: /(^| )(bitti|kalmadi|tukendi|yok artik|stokta yok|elimizde yok)( |$)/,
+  geldi: /(^| )(geldi|geldiler|eklendi|ekle|ekledim|aldik|aldim|girdi|stoga ekle|stoga girdi)( |$)/,
+  fiyat: /(^| )(fiyat|fiyati|fiyatini|fiyat guncelle|indirim|zam|oldu)( |$)/,
+};
+const YANIT_BAS = /^(!|var|evet|mevcut|stokta|elimizde var|bizde var|yok|yoktur|hayir|maalesef|kalmadi|bitti|tukendi|mevcut degil|tabi|tabii)( |$)/;
+function ekipKomutuCoz(metin) {
+  const ham = String(metin || "").trim();
+  const km = ham.match(/^\s*#\s?(\d{1,6})\b/);
+  const kod = km ? Number(km[1]) : null;
+  const govde = km ? ham.slice(km[0].length).trim() : ham;
+  const t = " " + sade(govde).replace(/['’`]/g, "").replace(/[^a-z0-9%.,!\n ]/g, " ").replace(/[ \t]+/g, " ") + " ";
+  const tek = t.replace(/\s+/g, " ").trim();
+  const kayit = cihazBilgisiCoz(govde);
+  const sonuc = (tur, ek = {}) => ({ tur, kod, kayit, govde, ...ek });
+  if (/^(yardim|komut|komutlar|nasil|menu|help|\?)$/.test(tek)) return sonuc("yardim");
+  if (/^(stok|stoklar|stogum|liste|listem|vitrin|neler var|ne var|stokta ne var|elimizde ne var|stok listesi)$/.test(tek)) return sonuc("stok");
+  if (/^(bekleyen|bekleyenler|sorular|bekleyen sorular|cevapsiz)$/.test(tek)) return sonuc("bekleyen");
+  if (/^(instagram|insta|instagrami oku|instagram guncelle|instagrami guncelle)$/.test(tek)) return sonuc("instagram");
+  if (/^(stogu sifirla|stok sifirla|sifirla|listeyi sil|listeyi temizle|hepsini sil|vitrini temizle)( onay| onayliyorum| evet)?$/.test(tek)) return sonuc("sifirla", { onay: / (onay|onayliyorum|evet)$/.test(tek) });
+  if (/^\s*!/.test(govde)) return sonuc("cevap", { aynen: true });
+  const satirlar = govde.split(/\n+/).map((x) => x.trim()).filter(Boolean);
+  if (satirlar.length >= 2) {
+    const kayitlar = satirlar.map(cihazBilgisiCoz).filter((x) => x.model);
+    if (kayitlar.length >= 2) return sonuc(KOMUT_SOZ.satildi.test(t) ? "satildi" : "geldi", { kayitlar, komutKelimesi: true });
+  }
+  const yanitBas = YANIT_BAS.test(tek);
+  if (KOMUT_SOZ.satildi.test(t) && !/^(yok|hayir|maalesef)/.test(tek)) return sonuc("satildi", { komutKelimesi: true });
+  if (KOMUT_SOZ.geldi.test(t)) return sonuc("geldi", { komutKelimesi: true });
+  if (KOMUT_SOZ.fiyat.test(t) && kayit.model && kayit.fiyat && !yanitBas) return sonuc("fiyat", { komutKelimesi: true });
+  if (KOMUT_SOZ.bitti.test(t) && kayit.model && !yanitBas) return sonuc("bitti", { komutKelimesi: true });
+  if (yanitBas || kod != null) return sonuc("cevap");
+  if (kayit.model && kayit.fiyat) return sonuc("geldi", { komutKelimesi: false });
+  if (kayit.fiyat && !kayit.model) return sonuc("cevap");
+  return sonuc("bilinmiyor");
+}
+// Ekibin cevabı: var / yok / serbest; birden fazla seçenek varsa her biri ayrı cihaz
+function ekipCevabiCoz(metin, soru = null) {
+  const ham = String(metin || "").replace(/^\s*#\s?\d+\s*/, "").trim();
+  const aynen = /^\s*!/.test(ham);
+  const temiz = ham.replace(/^\s*!\s*/, "");
+  const t = " " + sade(temiz).replace(/[^a-z0-9%., ]/g, " ").replace(/\s+/g, " ") + " ";
+  if (aynen) return { var: null, aynen: true, metin: temiz, kayitlar: [] };
+  const basVar = /^ (var|evet|mevcut|stokta|elimizde var|bizde var|tabi|tabii)\b/.test(t);
+  const basYok = /^ (yok|yoktur|kalmadi|bitti|tukendi|elimizde yok|maalesef|hayir|mevcut degil|stokta yok|satildi)\b/.test(t);
+  // "değişen yok", "çizik yok" gibi ifadeler cihazın yokluğu değildir
+  const sonYok = /(?<!degisen|degisen parca|parca|parcasi|cizik|sorun|kusur|hasar|kutusu|kutu|garanti|iz|problem|eksik|ariza)\s(yok|kalmadi|bitti|tukendi|mevcut degil)\s*$/.test(t.trimEnd());
+  const yok = basYok || (!basVar && sonYok);
+  const parcalar = temiz.split(/\n|;|,(?=\s|[A-Za-zÇĞİÖŞÜçğıöşü])|\s\/\s|\s+ayr[ıi]ca\s+/).map((x) => x.trim()).filter(Boolean);
+  const metinler = []; let birikim = "";
+  for (const p of parcalar) { birikim = (birikim + " " + p).trim(); if (ilanFiyati(" " + sade(p) + " ")) { metinler.push(birikim); birikim = ""; } }
+  if (birikim) { if (metinler.length) metinler[metinler.length - 1] += " " + birikim; else metinler.push(birikim); }
+  const kayitlar = metinler.map(cihazBilgisiCoz);
+  const varMi = yok ? false : basVar || /^ (olur|tamam)\b/.test(t) || kayitlar.some((k) => k.fiyat) ? true : null;
+  return { var: varMi, aynen: false, metin: temiz, kayitlar };
+}
+function efendimli(metin) {
+  const m = String(metin || "").trim();
+  if (!m || /efendim/i.test(m)) return m;
+  if (/^(merhaba|merhabalar|selam|selamlar|iyi gunler|iyi aksamlar|gunaydin)\b/.test(sade(m))) return m.replace(/^([A-Za-zÇĞİÖŞÜçğıöşü]+)/, "$1 efendim");
+  return "Efendim, " + m;
+}
+const kanalKisi = (m) => [KANALLAR[m.kanal]?.ad, m.ad, m.kullanici ? "@" + m.kullanici : "", m.telefon ? telefonGoster(m.telefon) : ""].filter(Boolean).join(" · ");
+const soruYaz = (q) => (q?.model ? [q.model, q.hafiza, q.renk ? String(q.renk).split(" (")[0] : "", q.durum ? DURUMLAR[q.durum]?.toLocaleLowerCase("tr") : ""].filter(Boolean).join(" ") : "");
+// Ekibin WhatsApp'ına giden soru
+function ekipSoruMetni(d, m) {
+  const e = m.ekip || {};
+  const sube = Object.keys(d.subeler).length > 1 ? d.subeler[m.subeId]?.ad : "";
+  const stok = e.tur === "stok";
+  return [`🔔 *#${e.no} · ${stok ? "Müşteri soruyor" : e.neden || m.neden || "Müşteri mesajı"}*${sube ? " · " + sube : ""}`, kanalKisi(m), `“${String(m.metin).slice(0, 400)}”`,
+    stok && e.soru?.model ? `🔎 ${soruYaz(e.soru)}` : "",
+    stok ? "↩️ Bu mesajı *Yanıtla* deyip yazın, müşteriye ben iletirim:\n*var 32500* · *yok* · *var mavi pil 89 değişen yok 32500*" : "↩️ *Yanıtla* deyip cevabınızı yazın, müşteriye iletirim."].filter(Boolean).join("\n");
+}
+// 24 saatlik pencere kapalıysa onaylı şablonla gönderim: {{1}} numara, {{2}} soru (tek satır)
+const ekipSablonParametreleri = (d, m) => [String(m.ekip?.no || ""), `${kanalKisi(m)}: ${String(m.metin).replace(/\s+/g, " ").slice(0, 300)}${m.ekip?.soru?.model ? " (" + soruYaz(m.ekip.soru) + ")" : ""}`];
+function ekipYardimMetni() {
+  return ["🤖 *Komutlar* (bu numaraya yazın)",
+    "📦 *geldi 13 pro 128 mavi pil 89 32500* → stoğa ekler",
+    "✅ *satıldı 13 pro mavi* → stoktan düşer",
+    "❌ *14 pro bitti* → soranlara “yok” der",
+    "💰 *fiyat 13 pro 128 31500* → fiyatı değiştirir",
+    "📋 *stok* → bildiğim liste · *bekleyen* → cevap bekleyen sorular",
+    "📸 Stok ekranının *fotoğrafını* ya da *Excel / PDF* listesini atın → hepsini okurum",
+    "↩️ Müşteri sorusunu *Yanıtla* deyip yazın: *var 32500* · *yok* · başına *!* koyarsanız aynen iletirim"].join("\n");
+}
+function vitrinOzetMetni(d, simdi = new Date()) {
+  const l = vitrinListesi(d, simdi);
+  const varlar = l.filter((x) => x.var !== false && (x.adet ?? 1) > 0), yoklar = l.filter((x) => x.var === false);
+  if (!l.length) return "📋 Botun stoğu boş. Stok ekranının fotoğrafını ya da Excel listesini atın, ya da *geldi 13 pro 128 mavi 32500* yazın.";
+  const satir = (x) => `• ${[x.model, x.hafiza, renkSade(x.renk) ? String(x.renk).split(" (")[0] : "", x.durum === "sifir" ? "sıfır" : "", x.pil ? "%" + x.pil : ""].filter(Boolean).join(" ")}${x.fiyat ? " — " + tl(x.fiyat) : ""}${(x.adet || 1) > 1 ? ` ×${x.adet}` : ""}`;
+  return [`📋 *Botun bildiği stok* · ${varlar.reduce((a, x) => a + (x.adet || 1), 0)} cihaz`, ...varlar.slice(0, 30).map(satir),
+    varlar.length > 30 ? `… ve ${varlar.length - 30} kayıt daha (tam liste panelde)` : "",
+    yoklar.length ? `❌ Yok: ${yoklar.slice(0, 8).map((x) => [x.model, x.hafiza].filter(Boolean).join(" ")).join(", ")}` : ""].filter(Boolean).join("\n");
+}
+function bekleyenSorular(d) { return (d.mesajlar || []).filter((m) => m.ekip && m.durum === "bekliyor"); }
+function bekleyenMetni(d) {
+  const l = bekleyenSorular(d);
+  if (!l.length) return "✅ Cevap bekleyen müşteri sorusu yok.";
+  return [`⏳ *Cevap bekleyen ${l.length} soru*`, ...l.slice(-10).map((m) => `#${m.ekip.no} · ${kanalKisi(m)} · “${String(m.metin).slice(0, 80)}”`), "Cevaplamak için: *#numara var 32500* ya da *#numara yok*"].join("\n");
+}
+function listeOnayMetni(kayitlar, { degistir = false } = {}) {
+  if (!kayitlar.length) return "Listede cihaz bulamadım 🙏 Stok ekranının net bir fotoğrafını, Excel (.xlsx) ya da PDF listesini atabilirsiniz.";
+  const n = kayitlar.reduce((a, x) => a + (x.adet || 1), 0);
+  return [`✅ ${n} cihaz okudum, botun stoğuna yazdım${degistir ? " (önceki liste yenisiyle değişti)" : " (listeye eklendi)"}.`,
+    ...kayitlar.slice(0, 12).map((x) => `• ${[x.model, x.hafiza, x.renk ? String(x.renk).split(" (")[0] : "", x.pil ? "%" + x.pil : ""].filter(Boolean).join(" ")}${x.fiyat ? " — " + tl(x.fiyat) : " — fiyat yok"}${(x.adet || 1) > 1 ? ` ×${x.adet}` : ""}`),
+    kayitlar.length > 12 ? `… ve ${kayitlar.length - 12} satır daha` : "", "Yanlış varsa düzeltin: *fiyat 13 pro 128 31500* · *satıldı …* · *stok*"].filter(Boolean).join("\n");
+}
+
+// Ekip mesajının planı: sunucu (ve deneme sayfası) bu planı uygular
+// { is: "cevap" | "olay" | "yanit" | "instagram", olaylar?, yanit, ... }
+function ekipMesaji(d, { metin, baglam = "", telefon = "" }, simdi = new Date()) {
+  const uye = ekipUyesi(d, telefon);
+  const kim = uye ? adHitap({ ad: uye.ad, hitap: uye.hitap }) : "Ekip";
+  const k = ekipKomutuCoz(metin);
+  const yanit = (x) => ({ is: "yanit", yanit: x });
+  const tum = d.mesajlar || [];
+  let hedef = null;
+  if (k.kod != null) { hedef = tum.find((m) => m.ekip?.no === k.kod); if (!hedef) return yanit(`#${k.kod} numaralı bir müşteri sorusu bulamadım 🤔`); }
+  else if (baglam) hedef = tum.find((m) => m.ekip?.mesajIdleri?.includes(baglam)) || null;
+  if (hedef && hedef.durum !== "bekliyor") return yanit(`#${hedef.ekip.no} zaten cevaplandı${hedef.yanit?.kim ? ` (${hedef.yanit.kim})` : ""} ✅`);
+  if (!hedef && !k.komutKelimesi && ["cevap", "geldi", "bilinmiyor"].includes(k.tur)) {
+    const yakin = bekleyenSorular(d).filter((m) => zamanMs(simdi) - Date.parse(m.t) < 6 * 3600e3);
+    const ayniModel = k.kayit.model ? yakin.filter((m) => m.ekip.soru?.model && sade(m.ekip.soru.model) === sade(k.kayit.model)) : [];
+    if (ayniModel.length === 1) hedef = ayniModel[0];
+    else if (ayniModel.length > 1) hedef = ayniModel[ayniModel.length - 1];
+    else if ((k.tur === "cevap" || k.aynen) && !k.kayit.model) {
+      if (yakin.length === 1) hedef = yakin[0];
+      else if (yakin.length > 1) return yanit(`Cevap bekleyen ${yakin.length} soru var 🙏 Hangisine cevap verdiğinizi anlamam için soru mesajını *Yanıtla* deyip yazın ya da başına numarasını ekleyin, örn: *#${yakin[yakin.length - 1].ekip.no} var 32500*`);
+      else if (k.tur === "cevap") return yanit("Şu an cevap bekleyen müşteri sorusu yok 👍\n\n" + ekipYardimMetni());
+    }
+  }
+  if (hedef) return ekipCevabiPlani(d, hedef, k.govde, { kim, uye }, simdi);
+
+  const ek = { kim, subeId: uye?.subeId || "" };
+  const liste = (k.kayitlar || [k.kayit]).filter((x) => x.model);
+  const anlamadim = "Anlayamadım 🙏 Örnekler:\n*geldi 13 pro 128 mavi pil 89 32500*\n*satıldı 13 pro mavi*\n*stok* · *yardım*";
+  const ozet = (x) => [x.model, x.hafiza, x.renk ? String(x.renk).split(" (")[0] : "", x.durum === "sifir" ? "sıfır" : ""].filter(Boolean).join(" ");
+  let tur = k.tur;
+  if (tur === "satildi" && !liste.length) return ekipMesaji(d, { metin: "yok " + k.govde, baglam, telefon }, simdi);
+  if (tur === "cevap" && liste.length) tur = /^ ?(yok|yoktur|hayir|maalesef|kalmadi|bitti|tukendi)/.test(" " + sade(k.govde)) ? "bitti" : k.kayit.fiyat ? "geldi" : "bilinmiyor";
+  switch (tur) {
+    case "yardim": return yanit(ekipYardimMetni());
+    case "stok": return yanit(vitrinOzetMetni(d, simdi));
+    case "bekleyen": return yanit(bekleyenMetni(d));
+    case "instagram": return { is: "instagram", yanit: "" };
+    case "sifirla":
+      return k.onay ? { is: "olay", olaylar: [{ tip: "vitrin.sil", veri: { hepsi: true } }], yanit: "🗑️ Botun stoğu temizlendi. Yeni listeyi atabilirsiniz." }
+        : yanit("Botun bütün stoğu silinsin mi? Onaylıyorsanız *sıfırla onay* yazın.");
+    case "geldi": {
+      if (!liste.length) return yanit(anlamadim);
+      const kayitlar = liste.map((x) => ({ ...x, adet: x.adet || 1, ...ek }));
+      return { is: "olay", olaylar: [{ tip: "vitrin.liste", veri: { kaynak: "komut", kayitlar } }],
+        yanit: `✅ Stoğa ekledim:\n${kayitlar.map((x) => vitrinSatiri(vitrinCihaz(x), { adet: true })).join("\n")}${kayitlar.some((x) => !x.fiyat) ? "\n⚠️ Fiyat yazmadınız; müşteriye fiyatsız söylerim. Eklemek için: *fiyat 13 pro 128 32500*" : ""}` };
+    }
+    case "satildi": {
+      if (!liste.length) return yanit(anlamadim);
+      const kalan = {}, olaylar = [], dusen = [], bulunamayan = [];
+      for (const x of liste) {
+        const es = vitrinEslesen(d, x, simdi).find((y) => (kalan[y.id] ?? (y.adet || 1)) > 0);
+        if (es) { kalan[es.id] = (kalan[es.id] ?? (es.adet || 1)) - 1; olaylar.push({ tip: "vitrin.dus", veri: { id: es.id } }); dusen.push(es); } else bulunamayan.push(x);
+      }
+      const ust = dusen.length ? `✅ Stoktan düştüm:\n${dusen.map((x) => `• ${ozet(x)}${x.fiyat ? " — " + tl(x.fiyat) : ""}${kalan[x.id] > 0 ? ` (kalan ${kalan[x.id]})` : ""}`).join("\n")}` : "";
+      const alt = bulunamayan.length ? `🤔 Botun stoğunda bulamadım: ${bulunamayan.map(ozet).join(", ")}. *stok* yazıp listeye bakabilirsiniz.` : "";
+      return olaylar.length ? { is: "olay", olaylar, yanit: [ust, alt].filter(Boolean).join("\n\n") } : yanit(alt);
+    }
+    case "bitti": {
+      if (!liste.length) return yanit(anlamadim);
+      const olaylar = [];
+      for (const x of liste) {
+        const ids = vitrinEslesen(d, x, simdi).map((y) => y.id);
+        if (ids.length) olaylar.push({ tip: "vitrin.sil", veri: { ids } });
+        olaylar.push({ tip: "vitrin.kaydet", veri: { kayit: { model: x.model, marka: x.marka, hafiza: x.hafiza, renk: x.renk, durum: x.durum, var: false, kaynak: "komut", ...ek, bitis: new Date(zamanMs(simdi) + 72 * 3600e3).toISOString() } } });
+      }
+      return { is: "olay", olaylar, yanit: `❌ Tamam, soranlara ${liste.map(ozet).join(", ")} için “şu an yok” diyeceğim (3 gün ya da *geldi* yazılana kadar).` };
+    }
+    case "fiyat": {
+      const es = vitrinEslesen(d, { ...k.kayit, pil: null }, simdi).slice(0, 5);
+      if (!es.length) return yanit(`🤔 Botun stoğunda ${ozet(k.kayit)} bulamadım. Eklemek için: *geldi ${ozet(k.kayit).toLocaleLowerCase("tr")} ${k.kayit.fiyat}*`);
+      return { is: "olay", olaylar: es.map((x) => ({ tip: "vitrin.kaydet", veri: { kayit: { id: x.id, fiyat: k.kayit.fiyat } } })), yanit: `💰 Fiyat güncellendi: ${es.map((x) => `${ozet(x)} → ${tl(k.kayit.fiyat)}`).join(", ")}` };
+    }
+    default: return yanit(anlamadim);
+  }
+}
+function ekipCevabiPlani(d, m, metin, { kim, uye }, simdi) {
+  const bot = botAyar(d);
+  const c = ekipCevabiCoz(metin, m.ekip.soru);
+  const soru = m.ekip.soru || {};
+  const subeId = m.subeId || uye?.subeId || "";
+  const bitis = new Date(zamanMs(simdi) + Math.max(1, Number(bot.ogrenmeSaat) || 24) * 3600e3).toISOString();
+  const istenen = soruYaz(soru);
+  let musteri = "", ogren = [];
+  if (m.ekip.tur === "stok" && c.var !== null && (soru.model || c.kayitlar.some((x) => x.model))) {
+    const tekli = c.kayitlar.length <= 1;
+    const cihazlar = c.kayitlar.filter((x) => c.var || x.fiyat).map((x) => {
+      const ayniModel = !x.model || sade(x.model) === sade(soru.model || "");
+      const model = x.model || soru.model;
+      return { model, marka: x.marka || "", hafiza: x.hafiza || (tekli && ayniModel ? soru.hafiza : ""), renk: renkNormal(modelBilgi(model), x.renk || (tekli && ayniModel ? soru.renk : "")),
+        durum: x.durum || (ayniModel ? soru.durum : ""), pil: x.pil, kozmetik: x.kozmetik, degisen: x.degisen, kutu: x.kutu, fiyat: x.fiyat, adet: x.adet || 1, var: true, subeId, bitis };
+    }).filter((x) => x.model);
+    if (c.var) {
+      if (!cihazlar.length && soru.model) cihazlar.push({ ...soru, var: true, subeId, bitis, fiyat: 0, adet: 1 });
+      ogren = cihazlar;
+      musteri = `Merhabalar efendim 😊 Evet, mevcut:\n${cihazlar.map((x) => vitrinSatiri(vitrinCihaz(x))).join("\n")}`;
+      if (!cihazlar.some((x) => x.fiyat)) musteri += "\n\nFiyat ve detay için yazabilir ya da mağazamıza uğrayabilirsiniz efendim 🙏";
+    } else {
+      if (soru.model) ogren.push({ model: soru.model, hafiza: soru.hafiza, renk: soru.renk, durum: soru.durum, var: false, subeId, bitis });
+      ogren.push(...cihazlar);
+      musteri = `Merhabalar efendim, ${istenen || "sorduğunuz cihaz"} şu an elimizde yok 🙏${cihazlar.length ? `\n\nAma şu seçeneklerimiz mevcut:\n${cihazlar.map((x) => vitrinSatiri(vitrinCihaz(x))).join("\n")}` : " Benzer bir model isterseniz yazabilirsiniz."}`;
+    }
+  } else musteri = efendimli(c.metin);
+  if (!musteri) return { is: "yanit", yanit: "Cevap boş 🙏" };
+  const onizleme = musteri.length > 220 ? musteri.slice(0, 220) + "…" : musteri;
+  return { is: "cevap", mesajId: m.id, no: m.ekip.no, musteri, ogren, ham: c.metin, kim, serbest: !ogren.length && !c.aynen,
+    yanit: `✅ #${m.ekip.no} müşteriye gönderildi${ogren.length ? ` · ${bot.ogrenmeSaat} saat boyunca bunu sorana ben cevap veririm` : ""}:\n“${onizleme}”` };
+}
+
+// Müşteri mesajının planı: cevap ver, "bakıp dönüyorum" de ve ekibe sor, ya da panele bırak
+const TAKIP_SORUSU = /(fiyat|kac para|kaca|ne kadar|var mi|varmi|mevcut mu|renk|kac gb|hangi gb|pil|batarya|sifir mi|ikinci el mi|degisen|kozmetik|durumu|kac tane|baska|diger)/;
+function baglamliMetin(d, m, simdi = new Date()) {
+  if (soruCoz(m.metin).model || !TAKIP_SORUSU.test(sade(m.metin))) return m.metin;
+  const kim = (x) => x.kanal === m.kanal && ((m.telefon && telefonDuzenle(x.telefon) === telefonDuzenle(m.telefon)) || (m.hedef && x.hedef === m.hedef));
+  const once = (d.mesajlar || []).filter((x) => kim(x) && zamanMs(simdi) - Date.parse(x.t) < 20 * 60e3).reverse().find((x) => soruCoz(x.metin).model);
+  if (!once) return m.metin;
+  const q = soruCoz(once.metin);
+  return [q.model, q.hafiza, m.metin].filter(Boolean).join(" ");
+}
+function musteriMesaji(d, m, simdi = new Date()) {
+  const bot = botAyar(d);
+  const r = m.metinDisi ? { tur: "devret", neden: "Fotoğraf, ses ya da dosya", metin: "", cihazlar: [] } : musteriCevabi(d, baglamliMetin(d, m, simdi), { subeId: m.subeId, simdi });
+  const kisiler = ekipListesi(d, m.subeId);
+  let ekibe = kisiler.length > 0 && (r.tur === "ekibe" ? bot.ekibeSor !== false : r.tur === "devret" && bot.devretEkibe !== false);
+  // Aynı müşterinin aynı cihaz sorusu zaten ekipte bekliyorsa ikinci kez sorulmaz ve "bakıp dönüyorum" tekrarlanmaz
+  if (r.tur === "ekibe" && r.soru?.model) {
+    const ayniKisi = (x) => x.kanal === m.kanal && ((m.telefon && telefonDuzenle(x.telefon) === telefonDuzenle(m.telefon)) || (m.hedef && x.hedef === m.hedef));
+    const bekleyen = bekleyenSorular(d).find((x) => ayniKisi(x) && x.ekip.tur === "stok" && x.ekip.soru?.model === r.soru.model && zamanMs(simdi) - Date.parse(x.t) < 30 * 60e3);
+    if (bekleyen) return { r, cevap: "", bekletme: "", ekibe: null, neden: `Aynı soru ekipte bekliyor (#${bekleyen.ekip.no})`, kisiler: [] };
+  }
+  return {
+    r, cevap: r.tur === "cevap" ? r.metin : "",
+    // "bakıp dönüyorum" yalnızca stok sorusunda; pazarlık/şikâyet gibi mesajlar eskisi gibi cevapsız bekler (ekip ya da panel cevaplar)
+    bekletme: r.tur === "ekibe" ? r.bekletme : "",
+    ekibe: ekibe ? { tur: r.tur === "ekibe" ? "stok" : "devret", soru: r.soru || null, neden: r.tur === "ekibe" ? "Stok sorusu" : r.neden } : null,
+    neden: r.tur === "cevap" ? "" : r.tur === "ekibe" ? (ekibe ? "Stok ekibe soruldu" : "Stokta mı bilinmiyor (ekip numarası yok)") : ekibe ? `${r.neden} · ekibe iletildi` : r.neden,
+    kisiler: ekibe ? kisiler : [],
+  };
+}
+
+// ---------- dosyadan stok listesi: Excel (.xlsx), CSV/TSV, HTML tablolu .xls ----------
+const xmlCoz = (s) => String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, "&");
+async function xlsxOku(veri) {
+  const b = veri instanceof Uint8Array ? veri : new Uint8Array(veri);
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let e = -1;
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) hata("Excel dosyası okunamadı (.xlsx değil).");
+  const adet = dv.getUint16(e + 10, true);
+  const dosyalar = {};
+  for (let i = 0, p = dv.getUint32(e + 16, true); i < adet && p + 46 <= b.length; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const adUz = dv.getUint16(p + 28, true), ekUz = dv.getUint16(p + 30, true), notUz = dv.getUint16(p + 32, true);
+    dosyalar[new TextDecoder().decode(b.subarray(p + 46, p + 46 + adUz))] = { yontem: dv.getUint16(p + 10, true), boy: dv.getUint32(p + 20, true), yerel: dv.getUint32(p + 42, true) };
+    p += 46 + adUz + ekUz + notUz;
+  }
+  const oku = async (ad) => {
+    const f = dosyalar[ad]; if (!f) return null;
+    const bas = f.yerel + 30 + dv.getUint16(f.yerel + 26, true) + dv.getUint16(f.yerel + 28, true);
+    const ham = b.subarray(bas, bas + f.boy);
+    if (f.yontem === 0) return new TextDecoder().decode(ham);
+    if (f.yontem !== 8) hata("Excel sıkıştırması desteklenmiyor.");
+    const akis = new Blob([ham]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new TextDecoder().decode(await new Response(akis).arrayBuffer());
+  };
+  let sayfa = "xl/worksheets/sheet1.xml";
+  try {
+    const wb = await oku("xl/workbook.xml"), rels = await oku("xl/_rels/workbook.xml.rels");
+    const rid = wb?.match(/<sheet\b[^>]*\br:id="([^"]+)"/)?.[1];
+    const hedef = rid && rels ? [...rels.matchAll(/<Relationship\b[^>]*>/g)].map((x) => x[0]).find((x) => x.includes(`Id="${rid}"`))?.match(/Target="([^"]+)"/)?.[1] : null;
+    if (hedef) sayfa = hedef.startsWith("/") ? hedef.slice(1) : "xl/" + hedef.replace(/^\.\//, "");
+  } catch {}
+  if (!dosyalar[sayfa]) sayfa = Object.keys(dosyalar).find((x) => /^xl\/worksheets\/[^/]+\.xml$/.test(x)) || sayfa;
+  const xml = await oku(sayfa); if (!xml) hata("Excel'de sayfa bulunamadı.");
+  const ss = await oku("xl/sharedStrings.xml");
+  const ortak = ss ? [...ss.replace(/<rPh\b[\s\S]*?<\/rPh>/g, "").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((x) => xmlCoz([...x[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((y) => y[1]).join(""))) : [];
+  const sutun = (r) => { let n = 0; for (const ch of r) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  const satirlar = [];
+  for (const row of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+    const r = [];
+    for (const c of row[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const at = c[1], ic = c[2] || "";
+      const ref = at.match(/\br="([A-Z]+)\d+"/)?.[1]; const tip = at.match(/\bt="(\w+)"/)?.[1];
+      const v = ic.match(/<v>([\s\S]*?)<\/v>/)?.[1];
+      const deger = tip === "s" ? ortak[Number(v)] ?? "" : tip === "inlineStr" ? xmlCoz([...ic.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((y) => y[1]).join("")) : v != null ? xmlCoz(v) : "";
+      r[ref ? sutun(ref) : r.length] = String(deger).trim();
+    }
+    const dolu = Array.from(r, (x) => x ?? "");
+    if (dolu.some(Boolean)) satirlar.push(dolu);
+    if (satirlar.length >= 3000) break;
+  }
+  return satirlar;
+}
+function htmlTabloOku(html) {
+  const coz = (s) => xmlCoz(s.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ")).replace(/\s+/g, " ").trim();
+  const satirlar = [];
+  for (const tr of String(html).matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const r = [...tr[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((x) => coz(x[1]));
+    if (r.some(Boolean)) satirlar.push(r);
+    if (satirlar.length >= 3000) break;
+  }
+  return satirlar;
+}
+async function dosyaTablosu(veri) {
+  const b = veri instanceof Uint8Array ? veri : new Uint8Array(veri);
+  if (b[0] === 0x50 && b[1] === 0x4b) return xlsxOku(b);
+  if (b[0] === 0xd0 && b[1] === 0xcf) hata("Bu eski Excel biçimi (.xls). Excel'de “Farklı kaydet › Excel Çalışma Kitabı (.xlsx)” yapıp gönderin ya da stok ekranının fotoğrafını atın.");
+  let metin = new TextDecoder("utf-8").decode(b);
+  if (metin.includes("\ufffd")) { try { metin = new TextDecoder("windows-1254").decode(b); } catch {} }
+  return /<table/i.test(metin) ? htmlTabloOku(metin) : tabloCoz(metin);
+}
+// Tablo satırları → botun stoğu kayıtları (başlık varsa sütunlardan, yoksa her satırı yazı gibi okur)
+function tablodanVitrin(satirlar, d = null) {
+  const r = (satirlar || []).filter((x) => Array.isArray(x) && x.some((y) => String(y ?? "").trim()));
+  const subeBul = (ad) => (d && ad ? Object.values(d.subeler).find((s) => sade(s.ad) === sade(ad) || sade(ad).includes(sade(s.ad)))?.id || "" : "");
+  for (let i = 0; i < Math.min(8, r.length); i++) {
+    const basliklar = r[i].map((x) => String(x ?? ""));
+    const e = sutunTahmin(basliklar);
+    if (e.model == null || Object.keys(e).length < 2) continue;
+    const adetI = basliklar.findIndex((x) => /^(adet|miktar|stok|stok adedi|stok miktari|mevcut|kalan)$/.test(sade(x).trim()));
+    const sonuc = [];
+    for (const s of r.slice(i + 1, i + 2001)) {
+      const al = (k) => (e[k] == null ? "" : String(s[e[k]] ?? "").trim());
+      const b = cihazBilgisiCoz([al("model"), al("hafiza"), al("renk"), al("durum")].filter(Boolean).join(" "));
+      if (!b.model) continue;
+      const fiyat = sayiCoz(al("etiket")), pilH = al("pil") ? sayiCoz(al("pil")) : 0, koz = al("kozmetik");
+      sonuc.push({ ...b, fiyat: fiyat >= 100 ? fiyat : b.fiyat, pil: pilH >= 1 && pilH <= 100 ? pilH : b.pil, kozmetik: koz ? kozmetikPuan(sayiCoz(koz) || koz) ?? b.kozmetik : b.kozmetik,
+        adet: adetI >= 0 ? Math.max(0, tamSayi(sayiCoz(s[adetI]))) : 1, subeId: subeBul(al("sube")), not: al("aciklama").slice(0, 120) });
+    }
+    if (sonuc.length) return sonuc.filter((x) => x.adet > 0);
+  }
+  return r.map((s) => cihazBilgisiCoz(s.join(" "))).filter((k) => k.model);
+}
+// Instagram gönderileri → botun stoğu (son 60 gün, "satıldı" yazanlar hariç)
+function instagramKayitlari(gonderiler, simdi = new Date()) {
+  const sinir = zamanMs(simdi) - 60 * 864e5;
+  return (gonderiler || []).filter((p) => p && (!p.timestamp || Date.parse(p.timestamp) >= sinir)).map((p) => { const k = ilanCoz(p.caption); return k ? { ...k, link: p.permalink || "" } : null; }).filter(Boolean);
+}
+
+return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, OPERATORLER, HAT_ISLEM, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, IZINLER, kisiIzni, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, stokDetayMetni, stokToptanMetni, stokAdetMetni, stokImeiMetni, csvYap, tabloCoz, AKTARIM_ALANLARI, sutunTahmin, aktarimSatiri, fiyatOnerisi, indirimOnerileri, talepRadari, alimRiskleri, TAKIP_TURLERI, takipListesi, gunSonuOzeti, ilanMetinleri, yeniGelenlerMetni, komutCoz, soruCevapla, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, subeKunyesi, musteriCevabi, VITRIN_KAYNAK, botAyar, stokBilinmiyorMu, ekipUyesi, ekipListesi, vitrinCihaz, botStogu, vitrinListesi, vitrinEslesen, listeYeniMi, cihazBilgisiCoz, ilanCoz, ekipKomutuCoz, ekipCevabiCoz, efendimli, ekipSoruMetni, ekipSablonParametreleri, ekipYardimMetni, vitrinOzetMetni, bekleyenSorular, bekleyenMetni, listeOnayMetni, ekipMesaji, baglamliMetin, musteriMesaji, xlsxOku, htmlTabloOku, dosyaTablosu, tablodanVitrin, instagramKayitlari };
 })();
 export default C;

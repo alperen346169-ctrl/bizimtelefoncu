@@ -5,9 +5,9 @@ import {
   durumGetir, olayEkle, olayOku, olaylarArasi, tumOlaylar, olaylariGeriYukle,
   oturumAc, oturumBul, oturumKapat, pinKilitli, pinHatali, pinDogru, yedekListesi, geceYedegi,
 } from "./depo.mjs";
-import { bagliKanallar, mesajIsle, botCevabiKapat, gonder, metaWebhook, telegramWebhook } from "./kanallar.mjs";
+import { bagliKanallar, mesajIsle, botCevabiKapat, gonder, metaWebhook, telegramWebhook, instagramSenkron, ekibeSor } from "./kanallar.mjs";
 import { env } from "./ortam.mjs";
-import { yzHazir, ekspertiz, kimlikOku, asistan, ilanYaz } from "./yz.mjs";
+import { yzHazir, ekspertiz, kimlikOku, asistan, ilanYaz, stokOku } from "./yz.mjs";
 const json = (veri, status = 200, ek = {}) => new Response(JSON.stringify(veri), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...ek } });
 const hataYanit = (mesaj, status = 400) => json({ hata: mesaj }, status);
 const kullaniciYap = (p) => ({ id: p.id, ad: p.ad, rol: p.rol, subeId: p.subeId });
@@ -46,6 +46,7 @@ const UCLAR = {
       kurulumKoduGerekli: !!env("KURULUM_KODU"), logo: d.ayar.magaza.logo || "", foto: subeFoto,
       kanallar: bagliKanallar(),
       yz: yzHazir(),
+      bot: { ekipSablon: !!env("WA_EKIP_SABLON"), instagram: !!env("IG_TOKEN") },
     });
   },
 
@@ -62,6 +63,7 @@ const UCLAR = {
       magazaAd: String(b.magazaAd || "Bizim Telefoncu").trim(),
       subeler: (b.subeler || []).filter((s) => s && String(s.ad || "").trim()).slice(0, 10).map((s) => ({ ad: String(s.ad).trim() })),
       yonetici: { id: yid, ad: String(b.yoneticiAd).trim(), pinOzet, pinTuz },
+      ayar: { bot: { panel: b.panelModu === "mesaj" ? "mesaj" : "tam" } },
     }), null);
     const oturum = await oturumAc(yid);
     return json({ oturum, kullanici: kullaniciYap(durum.personel[yid]) });
@@ -145,7 +147,11 @@ const UCLAR = {
   // GitHub Actions her gece bunu çağırır: buluttaki tarihli yedeği alır (ve projeyi uyanık tutar)
   async "POST gece-yedegi"(req) {
     if (!yedekAnahtariDogru(req)) return hataYanit("Yetkisiz.", 401);
-    return json(await geceYedegi());
+    const sonuc = await geceYedegi();
+    // Instagram'dan stok okuma açıksa her gece ilanlar da güncellenir
+    const d = await durumGetir();
+    if (C.botAyar(d).instagram && env("IG_TOKEN")) { try { sonuc.instagram = await instagramSenkron(); } catch (e) { sonuc.instagram = e.message; } }
+    return json(sonuc);
   },
 
   async "GET yedekler"(req, url, k) {
@@ -172,7 +178,28 @@ const UCLAR = {
     if (is === "ekspertiz") return json(await ekspertiz(b.gorseller));
     if (is === "kimlik") return json(await kimlikOku(b.gorsel));
     if (is === "asistan") { if (!C.kisiIzni(k.d, k.p.id, "rapor")) return hataYanit("Rapor yetkiniz yok.", 403); return json({ cevap: await asistan(k.d, b.soru, { subeId: b.subeId }) }); }
+    if (is === "stok") {
+      // Panelden yüklenen stok ekranı fotoğrafı / PDF: okunan satırlar önizleme için döner, kaydı panel yapar
+      const m = String(b.dosya || "").match(/^data:(image\/(?:jpeg|png|webp|gif)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/);
+      if (!m) return hataYanit("Fotoğraf ya da PDF gönderin.");
+      return json(await stokOku({ mime: m[1], base64: m[2], aciklama: b.aciklama }));
+    }
     if (is === "ilan") { const c = k.d.cihazlar[b.cihazId]; if (!c) return hataYanit("Cihaz bulunamadı.", 404); return json({ metin: await ilanYaz(k.d, c, b.tur) }); }
+    return hataYanit("Bilinmeyen işlem.", 404);
+  },
+
+  // ---- mesaj asistanı: /api/bot/{instagram,ekibe-sor} ----
+  async "POST bot"(req, url, k) {
+    const p = url.pathname.split("/").filter(Boolean);
+    const is = p[p.indexOf("bot") + 1] || "";
+    const b = await govde(req);
+    if (is === "instagram") return json({ mesaj: await instagramSenkron() });
+    if (is === "ekibe-sor") {
+      const m = (k.d.mesajlar || []).find((x) => x.id === b.id);
+      if (!m?.ekip || m.durum !== "bekliyor") return hataYanit("Bekleyen ekip sorusu bulunamadı.", 404);
+      if (!bagliKanallar().whatsapp) return hataYanit("WhatsApp bağlı değil.", 400);
+      return json(await ekibeSor(m.id));
+    }
     return hataYanit("Bilinmeyen işlem.", 404);
   },
 
@@ -210,9 +237,11 @@ const UCLAR = {
     const kanal = C.KANALLAR[b.kanal] ? b.kanal : "web";
     const metin = String(b.metin || "").trim();
     if (!metin) return hataYanit("Mesaj boş.");
-    const { olay, r, cevapVar } = await mesajIsle({ kanal, telefon: b.telefon, eposta: b.eposta, kullanici: b.kullanici, ad: b.ad, metin, sube: b.sube });
-    if (cevapVar) { await botCevabiKapat(olay.id, r.metin); return json({ tur: "cevap", cevap: r.metin }); }
-    return json({ tur: "devret", neden: r.neden || "Bot anlayamadı", panele: true });
+    const { olay, plan, cevapVar } = await mesajIsle({ kanal, telefon: b.telefon, eposta: b.eposta, kullanici: b.kullanici, ad: b.ad, metin, sube: b.sube });
+    if (cevapVar) { await botCevabiKapat(olay.id, plan.cevap); return json({ tur: "cevap", cevap: plan.cevap }); }
+    // Stok bilinmiyor: müşteriye "bakıp dönüyorum" denir, mesaj panelde bekler
+    if (plan.bekletme) return json({ tur: "bekle", cevap: plan.bekletme, neden: plan.neden, panele: true });
+    return json({ tur: "devret", neden: plan.neden || "Bot anlayamadı", panele: true });
   },
 };
 
