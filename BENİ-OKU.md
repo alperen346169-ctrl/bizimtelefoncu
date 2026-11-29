@@ -23,6 +23,7 @@ Netlify ortam değişkenleri:
 | `IG_TOKEN`, `KANAL_SUBE_INSTAGRAM` | Instagram mesajları |
 | `FB_SAYFA_TOKEN`, `KANAL_SUBE_MESSENGER` | Facebook Messenger |
 | `TG_TOKEN`, `TG_GIZLI`, `KANAL_SUBE_TELEGRAM` | Telegram botu |
+| `ANTHROPIC_API_KEY` (isteğe bağlı `YZ_MODEL`, `YZ_GUNLUK_SINIR`) | Akıllı asistanın yapay zekâ özellikleri: ekran görüntüsünden ve kimlikten alım formunu doldurma, serbest soru-cevap, ilan yazdırma. Tanımlı değilse bu özellikler kapalı kalır; fiyat önerisi, talep radarı, müşteri takibi, gün sonu özeti ve hazır sorular yine çalışır. |
 
 Netlify'da **Team login / SSO koruması açıksa kapatılmalı**, yoksa personel siteye giremez ve WhatsApp mesajları ulaşmaz. Ayar yeri: Project configuration > Access & security > Visitor access. Panelin kendi PIN girişi zaten var.
 

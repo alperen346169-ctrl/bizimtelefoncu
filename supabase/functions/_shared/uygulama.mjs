@@ -7,6 +7,7 @@ import {
 } from "./depo.mjs";
 import { bagliKanallar, mesajIsle, botCevabiKapat, gonder, metaWebhook, telegramWebhook } from "./kanallar.mjs";
 import { env } from "./ortam.mjs";
+import { yzHazir, ekspertiz, kimlikOku, asistan, ilanYaz } from "./yz.mjs";
 const json = (veri, status = 200, ek = {}) => new Response(JSON.stringify(veri), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...ek } });
 const hataYanit = (mesaj, status = 400) => json({ hata: mesaj }, status);
 const kullaniciYap = (p) => ({ id: p.id, ad: p.ad, rol: p.rol, subeId: p.subeId });
@@ -44,6 +45,7 @@ const UCLAR = {
       personel: Object.values(d.personel).filter((p) => p.aktif).map((p) => ({ id: p.id, ad: C.adHitap(p), rol: p.rol })),
       kurulumKoduGerekli: !!env("KURULUM_KODU"), logo: d.ayar.magaza.logo || "", foto: subeFoto,
       kanallar: bagliKanallar(),
+      yz: yzHazir(),
     });
   },
 
@@ -160,6 +162,18 @@ const UCLAR = {
     try { await gonder(m, metin); } catch (e) { return hataYanit(e.message, 502); }
     await olayEkle("mesaj.cevap", () => ({ id: m.id, metin, yontem: "api" }), k.kullanici.id);
     return json({ ok: true });
+  },
+
+  // ---- akıllı asistan (yapay zekâ): /api/yz/{ekspertiz,kimlik,asistan,ilan} ----
+  async "POST yz"(req, url, k) {
+    const p = url.pathname.split("/").filter(Boolean);
+    const is = p[p.indexOf("yz") + 1] || "";
+    const b = await govde(req);
+    if (is === "ekspertiz") return json(await ekspertiz(b.gorseller));
+    if (is === "kimlik") return json(await kimlikOku(b.gorsel));
+    if (is === "asistan") { if (!C.kisiIzni(k.d, k.p.id, "rapor")) return hataYanit("Rapor yetkiniz yok.", 403); return json({ cevap: await asistan(k.d, b.soru, { subeId: b.subeId }) }); }
+    if (is === "ilan") { const c = k.d.cihazlar[b.cihazId]; if (!c) return hataYanit("Cihaz bulunamadı.", 404); return json({ metin: await ilanYaz(k.d, c, b.tur) }); }
+    return hataYanit("Bilinmeyen işlem.", 404);
   },
 
   // ---- yedekten geri yükleme (yalnızca boş sitede, kurulum koduyla) ----

@@ -34,6 +34,12 @@ export async function mesajIsle(m) {
   try { r = C.musteriCevabi(d, m.metin, { subeId, fiyat }); }
   catch (e) { console.error("Bot cevabı üretilemedi:", e); r = { tur: "devret", neden: "Bot hatası", metin: "" }; }
   const cevapVar = r.tur === "cevap" && r.metin;
+  // Talep radarı: hangi cihaz soruldu, stokta var mıydı (kişisel veri yok)
+  try {
+    const q = C.soruCoz(m.metin);
+    if (q.model) await olayEkle("talep.kayit", () => ({ model: q.model, hafiza: q.hafiza || "", renk: q.renk?.halk || "", durum: q.durum || "", subeId, kanal: m.kanal,
+      vardi: (r.cihazlar || []).some((c) => c.subeId === subeId), digerde: (r.cihazlar || []).some((c) => c.subeId && c.subeId !== subeId) }), null);
+  } catch (e) { console.error("Talep kaydı:", e); }
   const { olay } = await olayEkle("mesaj.gelen", () => ({
     kanal: m.kanal, telefon: m.telefon || "", hedef: m.hedef || "", kullanici: m.kullanici || "", eposta: m.eposta || "",
     ad: m.ad || "", metin: m.metin, subeId, hesap: m.hesap || "",

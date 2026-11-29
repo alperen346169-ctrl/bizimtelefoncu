@@ -139,6 +139,28 @@ test("stok API ve mesaj botu", async () => {
   assert.equal(dd.mesajlar.at(-1).durum, "bekliyor");
 });
 
+test("akıllı asistan: talep kaydı, iade, yapay zekâ anahtarsız", async () => {
+  const durum = async () => (await cagir("/api/durum", { oturum: yon })).j.durum;
+  let d = await durum();
+  const anahtar = d.ayar.api.anahtar;
+  await cagir("/api/mesaj-gelen", { method: "POST", govde: { kanal: "instagram", kullanici: "deneme", metin: "iphone 15 pro max 256 var mı", sube: "Pendik" }, basliklar: { "x-api-anahtar": anahtar } });
+  d = await durum();
+  assert.ok(d.talepler.some((t) => t.model === "iPhone 15 Pro Max" && t.kanal === "instagram" && t.vardi === false), "talep kaydı");
+  // alım → satış → kısmi iade
+  const pen = Object.values(d.subeler).find((s) => s.ad === "Pendik").id;
+  const a = await cagir("/api/olay", { method: "POST", oturum: yon, govde: { tip: "alim.kaydet", veri: { alim: { tur: "acilis", subeId: pen }, cihazlar: [{ id: "c-iade", model: "iPhone 13", hafiza: "128 GB", renk: "Siyah (Gece Yarısı)", durum: "ikinciel", kozmetik: 9, imei: "353456141120128", alis: 20000, etiket: 25000 }] } } });
+  assert.equal(a.status, 200, JSON.stringify(a.j));
+  const st = await cagir("/api/olay", { method: "POST", oturum: yon, govde: { tip: "satis.kaydet", veri: { satis: { id: "s-iade", subeId: pen, kalemler: [{ tip: "cihaz", cihazId: "c-iade", fiyat: 25000 }], odemeler: [{ yontem: "nakit", tutar: 25000 }] } } } });
+  assert.equal(st.status, 200, JSON.stringify(st.j));
+  const iade = await cagir("/api/olay", { method: "POST", oturum: yon, govde: { tip: "satis.iade", veri: { id: "s-iade", kalemler: [{ i: 0 }], yontem: "nakit", neden: "test" } } });
+  assert.equal(iade.status, 200, JSON.stringify(iade.j));
+  d = await durum();
+  assert.equal(d.cihazlar["c-iade"].stok, "stokta");
+  const s = await cagir("/api/saglik"); assert.equal(s.j.yz, false);
+  const yz = await cagir("/api/yz/asistan", { method: "POST", oturum: yon, govde: { soru: "selam" } });
+  assert.equal(yz.status, 400, "anahtar yoksa yapay zekâ reddedilir");
+});
+
 test("Supabase yolu, CORS ve otomatik yedek anahtarı", async () => {
   process.env.IZINLI_KOKEN = "https://kullanici.github.io";
   process.env.YEDEK_ANAHTARI = "y".repeat(32);

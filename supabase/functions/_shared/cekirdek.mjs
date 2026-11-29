@@ -54,6 +54,9 @@ const MARKALAR = ["Apple", "Samsung", "Xiaomi", "Redmi", "Huawei", "Honor", "Opp
 const RENKLER = ["Siyah", "Beyaz", "Gümüş", "Altın", "Mavi", "Lacivert", "Yeşil", "Kırmızı", "Mor", "Pembe", "Sarı", "Turuncu", "Grafit", "Uzay Siyahı", "Natürel Titanyum", "Çöl Titanyum", "Beyaz Titanyum", "Siyah Titanyum", "Kozmik Turuncu", "Derin Mavi"];
 const CIHAZ_TURLERI = { telefon: "Telefon", tablet: "Tablet", saat: "Akıllı saat", kulaklik: "Kulaklık", diger: "Diğer" };
 const DURUMLAR = { sifir: "Sıfır", ikinciel: "İkinci el", yenilenmis: "Yenilenmiş" };
+const OPERATORLER = ["Turkcell", "Vodafone", "Türk Telekom", "Diğer"];
+const HAT_ISLEM = { yeni: "Yeni hat", tasima: "Numara taşıma", faturali: "Faturalıya geçiş", cihaz: "Cihaz kampanyası", diger: "Diğer" };
+
 // Müşteri mesaj kanalları (tek gelen kutusu)
 const KANALLAR = {
   whatsapp: { ad: "WhatsApp", renk: "#25d366" },
@@ -150,6 +153,8 @@ const VARSAYILAN_AYAR = {
   taksitMetni: "Evet efendim, kredi kartına 3, 6 ve 12 taksit imkânımız mevcut 💳 Nakit ve havale/EFT ile de ödeme alıyoruz.",
   belgeNotu: "Cihaz, satış anında müşteriye gösterilerek ve test edilerek teslim edilmiştir. Garanti; düşme, sıvı teması, yetkisiz müdahale ve kullanıcı hatalarını kapsamaz.",
   api: { anahtar: "", aktif: false, fiyatGoster: true, rezervedeGoster: false },
+  // Akıllı asistan: fiyat önerisi, müşteri takibi, gün sonu özeti
+  yz: { hedefMarj: 12, minKar: 1500, yorumLinki: "", sahipTelefon: "", takip: true },
 };
 
 // ---------------------------------------------------------------------
@@ -272,7 +277,8 @@ function bosDurum() {
     cihazlar: {}, urunler: {},
     alimlar: {}, satislar: {}, servisler: {},
     kasa: [], cari: [], gunSonu: [], mesajlar: [],
-    sayac: { stok: 1000, satis: 0, alim: 0, servis: 0 },
+    duyurular: [], hatlar: {}, talepler: [],
+    sayac: { stok: 1000, satis: 0, alim: 0, servis: 0, iade: 0, hat: 0 },
     log: [], hatalar: [],
   };
 }
@@ -281,14 +287,33 @@ const AKTIF_STOK = ["stokta", "rezerve", "serviste"];
 const aktifMi = (c) => AKTIF_STOK.includes(c.stok);
 
 // Kimin hangi işlemi yapabileceği
-const YONETICI_ISLEMLERI = new Set(["ayar.kaydet", "sube.kaydet", "personel.kaydet", "api.anahtar", "alim.iptal", "cihaz.cikis"]);
+const YONETICI_ISLEMLERI = new Set(["ayar.kaydet", "sube.kaydet", "personel.kaydet", "api.anahtar", "alim.iptal", "cihaz.cikis", "duyuru.kaydet", "duyuru.sil", "hedef.kaydet"]);
+// Kişiye özel yetkiler (boş bırakılırsa genel ayar geçerli)
+const IZINLER = {
+  alisGor: "Alış fiyatı ve kârı görebilir",
+  iptal: "Satış iptal edebilir",
+  iade: "Satış iadesi alabilir",
+  kasa: "Kasaya gider/hareket girebilir",
+  rapor: "Raporları görebilir",
+};
+function kisiIzni(d, kullaniciId, izin) {
+  const p = d?.personel?.[kullaniciId];
+  if (!p) return false;
+  if (p.rol === "yonetici") return true;
+  const ozel = p.izin?.[izin];
+  if (ozel === true || ozel === false) return ozel;
+  const a = d.ayar || {};
+  return { alisGor: !!a.personelAlisGorur, iptal: !!a.personelIptal, iade: !!a.personelIptal, kasa: true, rapor: true }[izin] ?? false;
+}
 // "Ömer Bey", "Ayşe Hanım"; hitap boşsa yalnız ad
 const adHitap = (p) => (p ? `${p.ad}${(p.hitap ?? "Bey") ? " " + (p.hitap ?? "Bey") : ""}` : "");
 function izinVar(kullanici, tip, durum) {
-  if (!kullanici) return tip === "kurulum" || tip === "wa.mesaj" || tip === "mesaj.gelen";
+  if (!kullanici) return tip === "kurulum" || tip === "wa.mesaj" || tip === "mesaj.gelen" || tip === "talep.kayit";
   if (kullanici.rol === "yonetici") return true;
   if (YONETICI_ISLEMLERI.has(tip)) return false;
-  if (tip === "satis.iptal") return !!durum?.ayar?.personelIptal;
+  if (tip === "satis.iptal") return durum ? kisiIzni(durum, kullanici.id, "iptal") : false;
+  if (tip === "satis.iade") return durum ? kisiIzni(durum, kullanici.id, "iade") : false;
+  if (tip === "kasa.hareket") return durum ? kisiIzni(durum, kullanici.id, "kasa") : true;
   return tip !== "kurulum";
 }
 
@@ -457,6 +482,8 @@ const ISLEYICILER = {
       unvan: p.unvan ?? eski?.unvan ?? "",
       hitap: ["Bey", "Hanım", ""].includes(p.hitap) ? p.hitap : eski?.hitap ?? "Bey",
       telefon: p.telefon ?? eski?.telefon ?? "",
+      hedef: { adet: Math.max(0, tamSayi(p.hedef?.adet ?? eski?.hedef?.adet)), ciro: Math.max(0, kurus(p.hedef?.ciro ?? eski?.hedef?.ciro)) },
+      izin: Object.fromEntries(Object.keys(IZINLER).map((k) => { const x = (p.izin || eski?.izin || {})[k]; return [k, x === true || x === false ? x : null]; })),
       pinOzet: p.pinOzet || eski?.pinOzet, pinTuz: p.pinTuz || eski?.pinTuz,
     };
     logEkle(d, olay, `${eski ? "Personel güncellendi" : "Personel eklendi"}: ${p.ad}`);
@@ -759,6 +786,122 @@ const ISLEYICILER = {
     logEkle(d, olay, `Satış #${s.no} iptal edildi${v.neden ? ": " + v.neden : ""}`);
   },
 
+  // Satış iadesi: seçilen kalemler geri alınır (kısmi ya da tam). Cihaz stoğa döner, para iade edilir.
+  "satis.iade"(d, v, olay) {
+    const s = d.satislar[v.id];
+    if (!s) hata("Satış bulunamadı."); if (s.iptal) hata("İptal edilmiş satışa iade yapılamaz.");
+    const secim = Array.isArray(v.kalemler) ? v.kalemler : [];
+    if (!secim.length) hata("İade edilecek ürünü seçin.");
+    let deger = 0, maliyet = 0;
+    const hazir = secim.map((x) => {
+      const k = s.kalemler[x.i]; if (!k) hata("Kalem bulunamadı.");
+      if (k.tip === "cihaz") {
+        if (k.iadeAdet) hata(`${k.kod} zaten iade alınmış.`);
+        const c = d.cihazlar[k.cihazId]; if (!c) hata("Cihaz bulunamadı.");
+        if (c.stok !== "satildi" || c.satisId !== s.id) hata(`${k.kod} bu satışa ait görünmüyor.`);
+        deger += k.fiyat; maliyet += k.maliyet;
+        return { i: x.i, adet: 1 };
+      }
+      const adet = tamSayi(x.adet) || 1, kalan = k.adet - (k.iadeAdet || 0);
+      if (adet < 1 || adet > kalan) hata(`${k.ad}: en fazla ${kalan} adet iade alınabilir.`);
+      deger += k.fiyat * adet / k.adet; maliyet += k.maliyet * adet / k.adet;
+      return { i: x.i, adet };
+    });
+    const oncekiIade = (s.iadeler || []).reduce((a, x) => a + x.tutar, 0);
+    const tutar = kurus(v.tutar ?? deger);
+    if (tutar < 0) hata("İade tutarı negatif olamaz.");
+    if (tutar > kurus(s.toplam - oncekiIade) + 0.009) hata(`İade tutarı satış tutarını aşamaz (en fazla ${tl(s.toplam - oncekiIade)}).`);
+    const yontem = ["nakit", "kart", "havale", "cari"].includes(v.yontem) ? v.yontem : "nakit";
+    const kisi = d.kisiler[s.kisiId];
+    if (yontem === "cari" && !kisi) hata("Cariye iade için satışta müşteri kayıtlı olmalı.");
+    // --- değişiklikler ---
+    d.sayac.iade = (d.sayac.iade || 0) + 1;
+    for (const x of hazir) {
+      const k = s.kalemler[x.i];
+      k.iadeAdet = (k.iadeAdet || 0) + x.adet;
+      if (k.tip === "cihaz") { const c = d.cihazlar[k.cihazId]; c.stok = "stokta"; c.satisId = null; c.satisT = null; c.satisFiyat = null; gecmisEkle(c, olay, `Satış #${s.no} iade alındı, stoğa döndü`); }
+      else { const u = d.urunler[k.urunId]; if (u) u.stok[s.subeId] = (u.stok[s.subeId] || 0) + x.adet; }
+    }
+    if (yontem === "cari") cariEkle(d, olay, kisi, -tutar, `Satış #${s.no} iadesi`, { tip: "satis", id: s.id });
+    else kasaEkle(d, olay, { subeId: s.subeId, tur: "cikis", yontem, tutar, kategori: "Satış iadesi", aciklama: `Satış #${s.no} iadesi${v.neden ? " · " + v.neden : ""}`, ref: { tip: "satis", id: s.id } });
+    (s.iadeler ||= []).push({ no: d.sayac.iade, t: olay.t, u: olay.u, kalemler: hazir, tutar, maliyet: kurus(maliyet), yontem, neden: String(v.neden || "").slice(0, 200) });
+    logEkle(d, olay, `Satış #${s.no} iade: ${hazir.map((x) => { const k = s.kalemler[x.i]; return k.tip === "cihaz" ? k.kod : k.ad + (x.adet > 1 ? " ×" + x.adet : ""); }).join(", ")} · ${tl(tutar)}`);
+  },
+
+  // ---- Talep radarı: botun anladığı her cihaz sorusu (kişisel veri yok) ----
+  "talep.kayit"(d, v, olay) {
+    if (!v.model) hata("Model yok.");
+    (d.talepler ||= []).push({ t: olay.t, model: String(v.model).slice(0, 60), hafiza: String(v.hafiza || "").slice(0, 10), renk: String(v.renk || "").slice(0, 40),
+      durum: DURUMLAR[v.durum] ? v.durum : "", subeId: d.subeler[v.subeId] ? v.subeId : "", kanal: KANALLAR[v.kanal] ? v.kanal : "whatsapp", vardi: !!v.vardi, digerde: !!v.digerde });
+    if (d.talepler.length > 4000) d.talepler.splice(0, d.talepler.length - 4000);
+  },
+  // ---- Müşteri takibi: gönderildi / atlandı ----
+  "takip.gonderildi"(d, v, olay) {
+    const s = d.satislar[v.satisId]; if (!s) hata("Satış bulunamadı.");
+    if (!TAKIP_TURLERI[v.tur]) hata("Takip türü hatalı.");
+    (s.takip ||= {})[v.tur] = { t: olay.t, u: olay.u, atlandi: !!v.atla };
+  },
+
+  // ---- Duyurular (yönetici → personel) ----
+  "duyuru.kaydet"(d, v, olay) {
+    const metin = String(v.metin || "").trim();
+    if (!metin) hata("Duyuru boş olamaz.");
+    if (v.subeId) sube(d, v.subeId);
+    (d.duyurular ||= []).push({ id: olay.id, t: olay.t, u: olay.u, metin: metin.slice(0, 1000), subeId: v.subeId || "", onemli: !!v.onemli, okuyan: [] });
+    if (d.duyurular.length > 50) d.duyurular.splice(0, d.duyurular.length - 50);
+    logEkle(d, olay, `Duyuru: ${metin.slice(0, 60)}`);
+  },
+  "duyuru.okundu"(d, v, olay) {
+    const x = (d.duyurular || []).find((y) => y.id === v.id); if (!x) hata("Duyuru bulunamadı.");
+    if (!x.okuyan.includes(olay.u)) x.okuyan.push(olay.u);
+  },
+  "duyuru.sil"(d, v) {
+    d.duyurular = (d.duyurular || []).filter((y) => y.id !== v.id);
+  },
+
+  // ---- Aksesuar şubeler arası transfer ----
+  "urun.transfer"(d, v, olay) {
+    const u = d.urunler[v.id]; if (!u) hata("Ürün bulunamadı.");
+    const a = sube(d, v.kaynak), b = sube(d, v.hedef);
+    if (v.kaynak === v.hedef) hata("Kaynak ve hedef şube aynı.");
+    const adet = tamSayi(v.adet);
+    if (adet < 1) hata("Adet en az 1 olmalı.");
+    if ((u.stok[v.kaynak] || 0) < adet) hata(`${a.ad} şubesinde yeterli stok yok (${u.stok[v.kaynak] || 0}).`);
+    u.stok[v.kaynak] -= adet; u.stok[v.hedef] = (u.stok[v.hedef] || 0) + adet;
+    logEkle(d, olay, `${u.ad} ×${adet} transfer: ${a.ad} → ${b.ad}`);
+  },
+
+  // ---- Hat / aktivasyon ve operatör alacağı (prim, temlik) ----
+  "hat.kaydet"(d, v, olay) {
+    const h = v.hat || {};
+    sube(d, h.subeId);
+    if (!OPERATORLER.includes(h.operator)) hata("Operatör seçin.");
+    const hatNo = telefonDuzenle(h.hatNo || "");
+    if (hatNo.length < 12) hata("Hat numarasını girin.");
+    const kisi = kisiHazirla(d, { kisiId: h.kisiId, kisi: h.kisi }, "musteri", olay);
+    const id = h.id || "h-" + olay.id;
+    const eski = d.hatlar?.[id];
+    if (!eski) d.sayac.hat = (d.sayac.hat || 0) + 1;
+    if (kisi) d.kisiler[kisi.id] = kisi;
+    (d.hatlar ||= {})[id] = {
+      ...(eski || { tahsil: null, no: d.sayac.hat, t: olay.t, u: olay.u }), id,
+      subeId: h.subeId, operator: h.operator, hatNo, islem: HAT_ISLEM[h.islem] ? h.islem : "yeni", tarife: String(h.tarife || "").slice(0, 80),
+      taahhutAy: Math.max(0, tamSayi(h.taahhutAy)), kisiId: kisi?.id || eski?.kisiId || null,
+      personelId: h.personelId && d.personel[h.personelId] ? h.personelId : eski?.personelId || olay.u,
+      alacak: Math.max(0, kurus(h.alacak)), cihazId: h.cihazId || eski?.cihazId || "", not: String(h.not || "").slice(0, 300),
+    };
+    logEkle(d, olay, `${eski ? "Hat güncellendi" : "Hat aktivasyonu"}: ${h.operator} ${hatNo.slice(-4)}`);
+  },
+  "hat.tahsil"(d, v, olay) {
+    const h = d.hatlar?.[v.id]; if (!h) hata("Kayıt bulunamadı.");
+    if (h.tahsil) hata("Bu alacak zaten tahsil edilmiş.");
+    const tutar = kurus(v.tutar ?? h.alacak);
+    if (tutar <= 0) hata("Tahsil tutarı girin.");
+    h.tahsil = { t: olay.t, u: olay.u, tutar, yontem: v.yontem === "nakit" ? "nakit" : "havale" };
+    kasaEkle(d, olay, { subeId: h.subeId, tur: "giris", yontem: h.tahsil.yontem, tutar, kategori: "Operatör ödemesi", aciklama: `${h.operator} · hat ${h.hatNo.slice(-4)}`, ref: { tip: "hat", id: h.id } });
+    logEkle(d, olay, `Operatör alacağı tahsil: ${h.operator} · ${tl(tutar)}`);
+  },
+
   // ---- Teknik servis ----
   "servis.kaydet"(d, v, olay) {
     const s = v.servis || {};
@@ -951,7 +1094,8 @@ function rapor(d, { bas, bit, subeId } = {}) {
   const sb = (x) => !subeId || x.subeId === subeId;
   const r = {
     satisAdet: 0, cihazAdet: 0, urunAdet: 0, ciro: 0, maliyet: 0, komisyon: 0, brutKar: 0, kdv: 0,
-    takasAdet: 0, takasToplam: 0, alimAdet: 0, alimToplam: 0,
+    takasAdet: 0, takasToplam: 0, alimAdet: 0, alimToplam: 0, iadeAdet: 0, iadeToplam: 0,
+    hatAdet: 0, hatAlacak: 0, hatTahsil: 0, cihazlar: [],
     servisAdet: 0, servisCiro: 0, servisKar: 0, gider: 0, net: 0,
     odeme: { nakit: 0, kart: 0, havale: 0, veresiye: 0 },
     personel: {}, sube: {}, model: {}, gunluk: {}, giderKalem: {},
@@ -966,6 +1110,7 @@ function rapor(d, { bas, bit, subeId } = {}) {
         r.cihazAdet++;
         const m = (r.model[k.model || k.ad] ||= { adet: 0, ciro: 0, kar: 0 });
         m.adet++; m.ciro += k.fiyat; m.kar += k.fiyat - k.maliyet;
+        r.cihazlar.push({ t: s.t, satisId: s.id, no: s.no, cihazId: k.cihazId, kod: k.kod, ad: k.ad, imei: k.imei, alis: k.maliyet, satis: k.fiyat, kar: kurus(k.fiyat - k.maliyet), personelId: s.personelId, subeId: s.subeId, iade: !!k.iadeAdet });
       } else r.urunAdet += k.adet;
     }
     const p = (r.personel[s.personelId] ||= { adet: 0, ciro: 0, kar: 0, prim: 0 });
@@ -973,6 +1118,24 @@ function rapor(d, { bas, bit, subeId } = {}) {
     const ss = (r.sube[s.subeId] ||= { adet: 0, ciro: 0, kar: 0 });
     ss.adet++; ss.ciro += s.toplam; ss.kar += s.kar;
     const g = (r.gunluk[gunAnahtari(s.t)] ||= { ciro: 0, kar: 0, adet: 0 }); g.ciro += s.toplam; g.kar += s.kar; g.adet++;
+  }
+  // İadeler iade tarihinde ciro ve kârdan düşülür
+  for (const s of Object.values(d.satislar)) {
+    if (s.iptal || !sb(s) || !s.iadeler?.length) continue;
+    for (const x of s.iadeler) {
+      if (!icinde(x.t)) continue;
+      const kar = x.tutar - x.maliyet;
+      r.iadeAdet++; r.iadeToplam += x.tutar; r.ciro -= x.tutar; r.maliyet -= x.maliyet; r.brutKar -= kar;
+      const p = (r.personel[s.personelId] ||= { adet: 0, ciro: 0, kar: 0, prim: 0 });
+      p.ciro -= x.tutar; p.kar -= kar; p.prim -= Math.max(0, kar) * (s.primOran || 0) / 100;
+      const ss = (r.sube[s.subeId] ||= { adet: 0, ciro: 0, kar: 0 }); ss.ciro -= x.tutar; ss.kar -= kar;
+      const g = (r.gunluk[gunAnahtari(x.t)] ||= { ciro: 0, kar: 0, adet: 0 }); g.ciro -= x.tutar; g.kar -= kar;
+    }
+  }
+  for (const h of Object.values(d.hatlar || {})) {
+    if (!sb(h)) continue;
+    if (icinde(h.t)) { r.hatAdet++; r.hatAlacak += h.alacak || 0; }
+    if (h.tahsil && icinde(h.tahsil.t)) r.hatTahsil += h.tahsil.tutar;
   }
   for (const a of Object.values(d.alimlar)) {
     if (a.iptal || !sb(a) || !icinde(a.t) || a.tur === "acilis") continue;
@@ -995,8 +1158,9 @@ function rapor(d, { bas, bit, subeId } = {}) {
     x.kendiPrim = x.prim;
     x.prim += x.genelPrim;
   }
-  r.net = r.brutKar + r.servisKar - r.gider;
-  for (const k of ["ciro", "maliyet", "komisyon", "brutKar", "kdv", "takasToplam", "alimToplam", "servisCiro", "servisKar", "gider", "net"]) r[k] = kurus(r[k]);
+  r.net = r.brutKar + r.servisKar + r.hatTahsil - r.gider;
+  for (const k of ["ciro", "maliyet", "komisyon", "brutKar", "kdv", "takasToplam", "alimToplam", "iadeToplam", "hatAlacak", "hatTahsil", "servisCiro", "servisKar", "gider", "net"]) r[k] = kurus(r[k]);
+  r.cihazlar.sort((a, b) => b.t.localeCompare(a.t));
   r.ortalamaKar = r.satisAdet ? kurus(r.brutKar / r.satisAdet) : 0;
   return r;
 }
@@ -1097,7 +1261,7 @@ function stokMetni(d, liste, { baslik = true, fiyat = true } = {}) {
     satirlar.push(`*${model}*`);
     for (const c of gruplar[model].sort((a, b) => (a.etiket || 0) - (b.etiket || 0))) {
       const p = [c.hafiza, c.renk, DURUMLAR[c.durum]];
-      if (c.durum !== "sifir") { if (c.kozmetik) p.push(kozmetikSoz(c.kozmetik)); if (c.pil != null) p.push(`pil %${c.pil}`); if (c.degisen?.length) p.push("değişen: " + c.degisen.join("/")); }
+      if (c.durum !== "sifir") { if (c.kozmetik) p.push(kozmetikSoz(c.kozmetik)); if (c.pil != null) p.push(`pil %${c.pil}`); p.push(c.degisen?.length ? "değişen: " + c.degisen.join("/") : "değişen parça yok"); }
       if (c.kayit !== "tr") p.push(KAYIT[c.kayit]);
       if (c.garanti !== "yok") p.push(GARANTI[c.garanti]);
       satirlar.push(`• ${p.filter(Boolean).join(" · ")}${fiyat && c.etiket ? " — " + tl(c.etiket) : ""}${Object.keys(d.subeler).length > 1 ? ` (${d.subeler[c.subeId]?.ad || ""})` : ""}`);
@@ -1105,8 +1269,355 @@ function stokMetni(d, liste, { baslik = true, fiyat = true } = {}) {
     satirlar.push("");
   }
   if (!liste.length) satirlar.push("Şu an stokta uygun cihaz yok.");
-  if (d.ayar.magaza.telefon) satirlar.push(`Bilgi ve rezervasyon: ${telefonGoster(d.ayar.magaza.telefon)}`);
+  if (d.ayar.magaza.telefon) satirlar.push(`Bilgi için: ${telefonGoster(d.ayar.magaza.telefon)}`);
   return satirlar.join("\n").trim();
+}
+
+// Panel içi ayrıntılı liste (IMEI, puan, isteğe bağlı alış fiyatı)
+function stokDetayMetni(d, liste, { alis = false, baslik = "" } = {}) {
+  const s = [];
+  const top = liste.reduce((a, c) => a + (c.etiket || 0), 0), topAlis = liste.reduce((a, c) => a + (c.alis || 0), 0);
+  s.push(`${baslik || "Stok listesi"} · ${liste.length} cihaz · ${tarihYaz(new Date().toISOString(), true)}`);
+  s.push(`Etiket toplamı ${tl(top)}${alis ? ` · alış toplamı ${tl(topAlis)}` : ""}`, "");
+  for (const c of liste.slice().sort((a, b) => a.model.localeCompare(b.model, "tr") || String(a.hafiza).localeCompare(String(b.hafiza), "tr", { numeric: true }) || (a.etiket || 0) - (b.etiket || 0))) {
+    const p = [`${c.marka && c.marka !== "Apple" ? c.marka + " " : ""}${c.model} ${c.hafiza}`, c.renk, DURUMLAR[c.durum]];
+    if (c.durum !== "sifir") { if (c.kozmetik) p.push(kozmetikYaz(c.kozmetik)); if (c.pil != null) p.push(`pil %${c.pil}`); p.push(c.degisen?.length ? "değişen: " + c.degisen.join("/") : "değişen yok"); }
+    if (c.kayit !== "tr") p.push(KAYIT[c.kayit]);
+    if (c.imei) p.push("IMEI " + c.imei);
+    p.push("etiket " + (c.etiket ? tl(c.etiket) : "—"));
+    if (alis) p.push("alış " + tl(c.alis || 0));
+    if (Object.keys(d.subeler).length > 1) p.push(d.subeler[c.subeId]?.ad || "");
+    if (c.stok !== "stokta") p.push(({ rezerve: "rezerve", serviste: "serviste", satildi: "satıldı", cikti: "çıktı" })[c.stok] || c.stok);
+    s.push(`• [${c.kod}] ${p.filter(Boolean).join(" · ")}`);
+  }
+  if (!liste.length) s.push("Bu filtreye uyan cihaz yok.");
+  return s.join("\n").trim();
+}
+
+// Toptancıya: IMEI, fiyat ve mağaza yok; aynı özellikteki cihazlar adetle birleşir
+function stokToptanMetni(d, liste, { baslik = "" } = {}) {
+  const gruplar = new Map();
+  for (const c of liste) {
+    const p = [`${c.marka && c.marka !== "Apple" ? c.marka + " " : ""}${c.model} ${c.hafiza}`, c.renk, DURUMLAR[c.durum]];
+    if (c.durum !== "sifir") { if (c.kozmetik) p.push(kozmetikYaz(c.kozmetik)); if (c.pil != null) p.push(`pil %${c.pil}`); p.push(c.degisen?.length ? "değişen: " + c.degisen.join("/") : "değişen yok"); }
+    if (c.kayit !== "tr") p.push(KAYIT[c.kayit]);
+    const satir = p.filter(Boolean).join(" · ");
+    gruplar.set(satir, (gruplar.get(satir) || 0) + 1);
+  }
+  const s = [`${baslik ? baslik + " · " : ""}${liste.length} adet`, ""];
+  for (const [satir, n] of [...gruplar].sort((a, b) => a[0].localeCompare(b[0], "tr", { numeric: true }))) s.push(`• ${satir}${n > 1 ? ` — ${n} adet` : ""}`);
+  return s.join("\n").trim();
+}
+// Model + hafıza bazında adet özeti
+function stokAdetMetni(d, liste, { baslik = "" } = {}) {
+  const say = new Map();
+  for (const c of liste) { const k = `${c.marka && c.marka !== "Apple" ? c.marka + " " : ""}${c.model} ${c.hafiza}`; say.set(k, (say.get(k) || 0) + 1); }
+  return [`${baslik ? baslik + " · " : ""}${liste.length} adet`, "", ...[...say].sort((a, b) => a[0].localeCompare(b[0], "tr", { numeric: true })).map(([k, n]) => `${k} — ${n} adet`)].join("\n");
+}
+// Sadece IMEI'ler (alt alta)
+const stokImeiMetni = (d, liste) => liste.map((c) => c.imei || `(${c.kod} · IMEI yok)`).join("\n");
+
+// ---------------------------------------------------------------------
+//  Excel / CSV: dışa aktarım ve içe aktarım (başka programdan geçiş)
+// ---------------------------------------------------------------------
+// Türkçe Excel için ; ayraçlı, UTF-8 BOM'lu CSV
+function csvYap(satirlar) {
+  const hucre = (x) => { const t = x == null ? "" : typeof x === "number" ? String(x).replace(".", ",") : String(x); return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  return "\ufeff" + satirlar.map((r) => r.map(hucre).join(";")).join("\r\n");
+}
+// Excel'den kopyalanan (sekme ayraçlı) ya da CSV metni → satırlar
+function tabloCoz(metin) {
+  const t = String(metin || "").replace(/^\ufeff/, "").replace(/\r\n?/g, "\n").trim();
+  if (!t) return [];
+  const ilk = t.split("\n")[0];
+  const ayrac = ilk.includes("\t") ? "\t" : (ilk.split(";").length >= ilk.split(",").length ? ";" : ",");
+  const satirlar = []; let satir = [], hucre = "", tirnak = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (tirnak) { if (ch === '"' && t[i + 1] === '"') { hucre += '"'; i++; } else if (ch === '"') tirnak = false; else hucre += ch; continue; }
+    if (ch === '"' && hucre === "") tirnak = true;
+    else if (ch === ayrac) { satir.push(hucre.trim()); hucre = ""; }
+    else if (ch === "\n") { satir.push(hucre.trim()); satirlar.push(satir); satir = []; hucre = ""; }
+    else hucre += ch;
+  }
+  satir.push(hucre.trim()); satirlar.push(satir);
+  return satirlar.filter((r) => r.some((x) => x !== ""));
+}
+// Başlık adlarından sütun eşleştirmesi tahmini
+const AKTARIM_ALANLARI = {
+  model: "Model", hafiza: "Hafıza", renk: "Renk", imei: "IMEI", imei2: "IMEI 2", durum: "Durum (sıfır / ikinci el)", marka: "Marka",
+  alis: "Alış fiyatı", etiket: "Satış fiyatı", pil: "Pil %", kozmetik: "Kozmetik (7–10)", sube: "Şube", aciklama: "Not",
+};
+const ALAN_ANAHTAR = {
+  model: /model|urun ?ad|cihaz|aciklama ?1/, hafiza: /hafiza|gb|kapasite|depolama/, renk: /renk|color/, imei2: /imei ?2/, imei: /imei|seri/,
+  durum: /durum|sifir|ikinci|kondisyon/, marka: /marka|brand/, alis: /alis|maliyet|gelis/, etiket: /satis|etiket|fiyat|liste/, pil: /pil|batarya|battery/,
+  kozmetik: /kozmetik|kalite|grade|sinif/, sube: /sube|magaza|depo/, aciklama: /not|aciklama/,
+};
+function sutunTahmin(basliklar) {
+  const e = {}; const kullanildi = new Set();
+  for (const alan of Object.keys(AKTARIM_ALANLARI)) {
+    const i = basliklar.findIndex((b, j) => !kullanildi.has(j) && ALAN_ANAHTAR[alan].test(sade(b)));
+    if (i >= 0) { e[alan] = i; kullanildi.add(i); }
+  }
+  return e;
+}
+const sayiCoz = (x) => { const t = String(x ?? "").replace(/[^\d,.-]/g, ""); if (!t) return 0; const n = /,\d{1,2}$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t.replace(/[.,](?=\d{3}(\D|$))/g, "").replace(",", "."); return Number(n) || 0; };
+// Tek satırı cihaza çevirir; hatalıysa { hata }
+function aktarimSatiri(d, satir, e, varsayilanSube) {
+  const al = (k) => (e[k] == null ? "" : String(satir[e[k]] ?? "").trim());
+  let model = al("model"); if (!model) return { hata: "Model boş" };
+  const mb = [...IPHONE_MODELLERI].sort((a, b) => b.model.length - a.model.length).find((m) => sade(model).includes(sade(m.model)));
+  const marka = al("marka") || (/iphone|ipad|airpods|apple/i.test(model) ? "Apple" : "");
+  let hafiza = al("hafiza"); const gb = (hafiza || model).match(/(\d+)\s*(gb|tb)/i); if (gb) hafiza = `${gb[1]} ${gb[2].toUpperCase()}`; else if (/^\d+$/.test(hafiza)) hafiza = `${hafiza} GB`;
+  if (mb && !al("hafiza")) model = mb.model;
+  const ds = sade(al("durum"));
+  const durum = /sifir|yeni$|new|kapali/.test(ds) ? "sifir" : /yenilen|refurb/.test(ds) ? "yenilenmis" : "ikinciel";
+  const subeAd = sade(al("sube"));
+  const sb = subeAd ? Object.values(d.subeler).find((x) => sade(x.ad).includes(subeAd) || subeAd.includes(sade(x.ad))) : null;
+  const imei = al("imei").replace(/\D/g, ""), imei2 = al("imei2").replace(/\D/g, "");
+  const c = { tur: /airpods|ipad|watch|saat|kulaklik/i.test(model) ? "diger" : "telefon", marka: marka || "Apple", model: mb && sade(model).startsWith(sade(mb.model)) ? mb.model : model, hafiza, renk: al("renk"), durum,
+    imei, imei2, alis: sayiCoz(al("alis")), etiket: sayiCoz(al("etiket")), pil: al("pil") ? sayiCoz(al("pil")) : "", kozmetik: al("kozmetik") ? sayiCoz(al("kozmetik")) || al("kozmetik") : "", aciklama: al("aciklama") };
+  if (c.tur === "telefon" && !imeiGecerli(imei)) return { hata: imei ? `IMEI hatalı: ${imei}` : "IMEI yok", cihaz: c };
+  if (imei && imeiCakisiyor(d, imei)) return { hata: `IMEI zaten stokta: ${imei}`, cihaz: c };
+  return { cihaz: c, subeId: sb?.id || varsayilanSube };
+}
+
+// =====================================================================
+//  AKILLI ASİSTAN (kural tabanlı çekirdek; yapay zekâ servisi varsa üstüne eklenir)
+// =====================================================================
+const GUN_MS = 864e5;
+const medyan = (a) => { if (!a.length) return 0; const x = [...a].sort((p, q) => p - q); const m = x.length >> 1; return x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2; };
+const yuvarla100 = (n) => Math.round(n / 100) * 100;
+const gunFark = (a, b) => Math.max(0, Math.round((new Date(b) - new Date(a)) / GUN_MS));
+const durumGrubu = (x) => (x === "sifir" ? "sifir" : "kullanilmis");
+
+// 1) Fiyat önerisi: kendi geçmiş satışlarınıza göre "en fazla kaça alınır, kaça satılır, kaç günde gider"
+function fiyatOnerisi(d, q, simdi = new Date()) {
+  const yz = { ...VARSAYILAN_AYAR.yz, ...(d.ayar.yz || {}) };
+  const sinir = simdi.getTime() - 150 * GUN_MS;
+  const grup = durumGrubu(q.durum);
+  const satilan = Object.values(d.cihazlar).filter((c) => c.stok === "satildi" && c.satisFiyat && c.model === q.model && durumGrubu(c.durum) === grup && new Date(c.satisT || 0).getTime() >= sinir && c.id !== q.haric);
+  let benzer = satilan.filter((c) => !q.hafiza || c.hafiza === q.hafiza), genis = false;
+  if (benzer.length < 2 && satilan.length >= 2) { benzer = satilan; genis = true; }
+  const stokta = Object.values(d.cihazlar).filter((c) => aktifMi(c) && c.model === q.model && (!q.hafiza || c.hafiza === q.hafiza) && durumGrubu(c.durum) === grup && c.id !== q.haric);
+  const talep = (d.talepler || []).filter((t) => t.model === q.model && new Date(t.t).getTime() >= simdi.getTime() - 14 * GUN_MS).length;
+  let taban, ortGun = null, kaynak;
+  if (benzer.length) {
+    taban = medyan(benzer.map((c) => c.satisFiyat));
+    ortGun = Math.round(medyan(benzer.map((c) => gunFark(c.alimT || c.t, c.satisT))));
+    kaynak = `${benzer.length} benzer satış${genis ? " (farklı hafızalar dahil)" : ""}`;
+  } else if (stokta.some((c) => c.etiket)) {
+    taban = medyan(stokta.filter((c) => c.etiket).map((c) => c.etiket)); kaynak = "stoktaki etiket fiyatları (satış geçmişi yok)";
+  } else return { yeterliDegil: true, stokta: stokta.length, talep, aciklama: "Bu model için henüz satış ya da stok verisi yok." };
+  // kozmetik ve pil düzeltmesi
+  let duz = 0;
+  if (grup !== "sifir") {
+    const refK = medyan(benzer.map((c) => kozmetikPuan(c.kozmetik) || 9)) || 9;
+    const k = kozmetikPuan(q.kozmetik) || refK;
+    duz += (k - refK) * 0.05;
+    const pil = sayi(q.pil);
+    if (pil && pil < 80) duz -= 0.07; else if (pil && pil < 85) duz -= 0.035;
+    if (q.degisen?.length) duz -= 0.03 * Math.min(3, q.degisen.length);
+  }
+  if (stokta.length >= 4 && talep < stokta.length) duz -= 0.02; // stok fazla, talep az
+  if (talep >= 5 && stokta.length <= 1) duz += 0.02; // çok soruluyor, stokta az
+  const satis = yuvarla100(taban * (1 + duz));
+  const maxAlis = Math.max(0, yuvarla100(Math.min(satis * (1 - yz.hedefMarj / 100), satis - yz.minKar)));
+  const n = benzer.length;
+  return { n, satis, maxAlis, ortGun, stokta: stokta.length, talep, guven: n >= 5 ? "yüksek" : n >= 2 ? "orta" : "düşük", kaynak,
+    aciklama: `${kaynak}${ortGun != null ? ` · ortalama ${ortGun} günde satılmış` : ""} · stokta ${stokta.length} benzer${talep ? ` · son 14 günde ${talep} kişi sordu` : ""}` };
+}
+
+// 2) Bekleyen cihazlar için indirim önerisi
+function indirimOnerileri(d, { subeId, gun = 30 } = {}, simdi = new Date()) {
+  const yz = { ...VARSAYILAN_AYAR.yz, ...(d.ayar.yz || {}) };
+  return Object.values(d.cihazlar)
+    .filter((c) => c.stok === "stokta" && c.etiket && (!subeId || c.subeId === subeId) && gunFark(c.alimT || c.t, simdi) >= gun)
+    .map((c) => {
+      const yas = gunFark(c.alimT || c.t, simdi);
+      const talep = (d.talepler || []).filter((t) => t.model === c.model && new Date(t.t).getTime() >= simdi.getTime() - 30 * GUN_MS).length;
+      const oran = Math.min(0.12, 0.02 * Math.floor((yas - gun) / 15 + 1)) * (talep >= 5 ? 0.5 : 1);
+      const taban = (c.alis || 0) + yz.minKar / 2;
+      const yeni = Math.max(yuvarla100(taban), yuvarla100(c.etiket * (1 - oran)));
+      return { c, yas, talep, yeni, fark: c.etiket - yeni, neden: `${yas} gündür stokta${talep ? ` · son 30 günde ${talep} kişi sordu` : " · son 30 günde soran yok"}` };
+    })
+    .filter((x) => x.fark >= 100)
+    .sort((a, b) => b.yas - a.yas);
+}
+
+// 3) Talep radarı: botun anladığı sorulardan "ne soruluyor, ne kaçıyor"
+function talepRadari(d, { gun = 7, subeId } = {}, simdi = new Date()) {
+  const bas = simdi.getTime() - gun * GUN_MS, onceki = bas - gun * GUN_MS;
+  const t = (d.talepler || []).filter((x) => !subeId || !x.subeId || x.subeId === subeId);
+  const bu = t.filter((x) => new Date(x.t).getTime() >= bas), eski = t.filter((x) => { const z = new Date(x.t).getTime(); return z >= onceki && z < bas; });
+  const grupla = (liste, f) => { const m = new Map(); for (const x of liste) { const k = f(x); if (!k) continue; const g = m.get(k) || { ad: k, adet: 0, yok: 0, digerde: 0 }; g.adet++; if (!x.vardi) g.yok++; if (x.digerde) g.digerde++; m.set(k, g); } return [...m.values()].sort((a, b) => b.adet - a.adet); };
+  const model = grupla(bu, (x) => x.model).map((g) => ({ ...g, onceki: eski.filter((x) => x.model === g.ad).length }));
+  const kacan = grupla(bu.filter((x) => !x.vardi), (x) => `${x.model}${x.hafiza ? " " + x.hafiza : ""}${x.renk ? " · " + x.renk : ""}`).slice(0, 10);
+  const renk = grupla(bu, (x) => x.renk).slice(0, 8);
+  const kanal = grupla(bu, (x) => KANALLAR[x.kanal]?.ad);
+  const alim = model.filter((g) => g.yok >= 2).map((g) => ({ model: g.ad, oneri: Math.max(1, Math.ceil(g.yok / 3)), neden: `${g.yok} kişi sordu, stokta yoktu` })).slice(0, 6);
+  return { toplam: bu.length, onceki: eski.length, kacanToplam: bu.filter((x) => !x.vardi).length, model: model.slice(0, 10), kacan, renk, kanal, alim, gun };
+}
+
+// 4) Alımda risk kontrolü
+function alimRiskleri(d, { kisi, cihazlar = [] }, simdi = new Date()) {
+  const r = [];
+  if (kisi?.tckn) {
+    const kisiIdler = Object.values(d.kisiler).filter((k) => k.tckn === kisi.tckn).map((k) => k.id);
+    const son = Object.values(d.alimlar).filter((a) => !a.iptal && a.tur === "musteri" && kisiIdler.includes(a.kisiId) && simdi - new Date(a.t) <= 30 * GUN_MS);
+    const adet = son.reduce((x, a) => x + a.cihazlar.length, 0);
+    if (adet >= 2) r.push({ seviye: "yuksek", metin: `Bu kişi son 30 günde size ${adet} cihaz sattı. Sık satış yapan kişilerde cihazın kaynağını sorgulayın.` });
+    else if (adet === 1) r.push({ seviye: "bilgi", metin: "Bu kişi son 30 günde size 1 cihaz daha satmıştı." });
+  }
+  for (const c of cihazlar) {
+    if (c.imei) {
+      const once = Object.values(d.cihazlar).find((x) => x.imei === c.imei || x.imei2 === c.imei);
+      if (once && !aktifMi(once)) r.push({ seviye: "bilgi", metin: `${c.imei}: bu cihaz daha önce sizde işlem gördü (${once.kod}${once.satisT ? ", " + tarihYaz(once.satisT) + " tarihinde satıldı" : ""}).` });
+    }
+    if (c.model && sayi(c.alis) > 0) {
+      const o = fiyatOnerisi(d, c, simdi);
+      if (!o.yeterliDegil && o.satis) {
+        if (c.alis < o.satis * 0.55) r.push({ seviye: "yuksek", metin: `${c.model}: alış fiyatı (${tl(c.alis)}) piyasanın çok altında. Çalıntı/kayıp riski için BTK IMEI sorgusu ve kimlik kontrolü yapın.` });
+        else if (c.alis > o.maxAlis * 1.03) r.push({ seviye: "orta", metin: `${c.model}: önerilen en yüksek alış ${tl(o.maxAlis)}; bu fiyattan alırsanız kâr hedefinin altında kalır.` });
+      }
+    }
+    if (c.durum !== "sifir" && sayi(c.pil) && sayi(c.pil) < 80) r.push({ seviye: "bilgi", metin: `${c.model || "Cihaz"}: pil %${sayi(c.pil)}, değişim gerekebilir; fiyata yansıtın.` });
+  }
+  return r;
+}
+
+// 5) Müşteri takibi: zamanı gelen mesajlar
+const TAKIP_TURLERI = { nasil: "Garanti bitmeden hal hatır", yorum: "Google yorum isteği", takas: "Yeni model / takas teklifi" };
+function takipListesi(d, { subeId } = {}, simdi = new Date()) {
+  const yz = { ...VARSAYILAN_AYAR.yz, ...(d.ayar.yz || {}) };
+  if (yz.takip === false) return [];
+  const g = d.ayar.garantiGun || 30, out = [];
+  for (const s of Object.values(d.satislar)) {
+    if (s.iptal || (subeId && s.subeId !== subeId)) continue;
+    const k = d.kisiler[s.kisiId]; if (!k?.telefon) continue;
+    const cihaz = s.kalemler.find((x) => x.tip === "cihaz" && !x.iadeAdet);
+    const c = cihaz && d.cihazlar[cihaz.cihazId];
+    const yas = gunFark(s.t, simdi), ad = k.ad.split(" ")[0], sube = d.subeler[s.subeId];
+    const ekle = (tur, mesaj) => { if (!s.takip?.[tur]) out.push({ satisId: s.id, no: s.no, tur, kisi: k, telefon: k.telefon, cihaz: cihaz?.ad || s.kalemler[0]?.ad, yas, mesaj, subeId: s.subeId }); };
+    if (c && c.durum !== "sifir" && yas >= g - 4 && yas <= g + 2)
+      ekle("nasil", `Merhabalar ${ad} efendim 😊 ${sube?.ad || ""} ${d.ayar.magaza.ad} olarak ${cihaz.ad} cihazınızın nasıl gittiğini sormak istedik. Garanti süreniz birkaç gün içinde doluyor; herhangi bir sorun fark ettiyseniz mağazamıza bekleriz 🙏`);
+    if (yz.yorumLinki && yas >= 6 && yas <= 14)
+      ekle("yorum", `Merhabalar ${ad} efendim 😊 Bizi tercih ettiğiniz için teşekkür ederiz. Memnun kaldıysanız Google'da bir yorum bırakırsanız çok seviniriz efendim 🙏 ${yz.yorumLinki}`);
+    if (cihaz && yas >= 330 && yas <= 420)
+      ekle("takas", `Merhabalar ${ad} efendim 😊 ${cihaz.ad} cihazınızı bizden alalı bir yıl oldu. Yeni modellere geçmek isterseniz telefonunuzu takasta değerlendiriyoruz; mağazamıza bekleriz 📱✨`);
+  }
+  return out.sort((a, b) => b.yas - a.yas);
+}
+
+// 6) Gün sonu özeti (yöneticiye)
+function gunSonuOzeti(d, { subeId, simdi = new Date() } = {}) {
+  const gun = gunAnahtari(simdi.toISOString());
+  const r = rapor(d, { bas: gun, bit: gun, subeId });
+  const ay = rapor(d, { ...aralik("ay", simdi), subeId });
+  const sube = subeId ? d.subeler[subeId]?.ad : "Tüm şubeler";
+  const satir = [`📊 *${d.ayar.magaza.ad} · ${tarihYaz(simdi.toISOString())}* (${sube})`, ""];
+  satir.push(`💰 Ciro ${tl(r.ciro)} · brüt kâr ${tl(r.brutKar + r.servisKar)}`);
+  satir.push(`📱 ${r.cihazAdet} cihaz, ${r.urunAdet} aksesuar satıldı · ${r.alimAdet} cihaz alındı`);
+  if (r.iadeAdet) satir.push(`↩ ${r.iadeAdet} iade (${tl(r.iadeToplam)})`);
+  if (r.gider) satir.push(`🧾 Gider ${tl(r.gider)}`);
+  satir.push(`💵 Kasadaki nakit ${tl(nakitBakiye(d, subeId))}`);
+  satir.push(`📅 Bu ay: ciro ${tl(ay.ciro)} · kâr ${tl(ay.brutKar + ay.servisKar)}`);
+  const enIyi = Object.entries(r.personel).sort((a, b) => b[1].kar - a[1].kar)[0];
+  if (enIyi && enIyi[1].adet) satir.push(`🏆 Günün satıcısı: ${adHitap(d.personel[enIyi[0]])} (${enIyi[1].adet} satış)`);
+  const radar = talepRadari(d, { gun: 1, subeId }, simdi);
+  const dikkat = [];
+  if (radar.kacan.length) dikkat.push(`Stokta olmadığı için kaçan talep: ${radar.kacan.slice(0, 3).map((x) => `${x.ad} (${x.adet})`).join(", ")}`);
+  const bekleyen = (d.mesajlar || []).filter((m) => m.durum === "bekliyor" && (!subeId || !m.subeId || m.subeId === subeId)).length;
+  if (bekleyen) dikkat.push(`${bekleyen} müşteri mesajı cevap bekliyor`);
+  const eski = indirimOnerileri(d, { subeId, gun: 45 }, simdi).length;
+  if (eski) dikkat.push(`${eski} cihaz 45 günü geçti, indirim önerisi var`);
+  const takip = takipListesi(d, { subeId }, simdi).length;
+  if (takip) dikkat.push(`${takip} müşteriye takip mesajı atılabilir`);
+  if (dikkat.length) satir.push("", "⚠️ *Dikkat:*", ...dikkat.map((x) => "• " + x));
+  return satir.join("\n");
+}
+
+// 7) İlan ve paylaşım metinleri
+function ilanMetinleri(d, c) {
+  const m = d.ayar.magaza, s = d.subeler[c.subeId];
+  const ozellik = [c.hafiza, c.renk].filter(Boolean).join(" · ");
+  const durum = c.durum === "sifir" ? "Sıfır, kapalı kutu" : c.durum === "yenilenmis" ? "Yenilenmiş" : "İkinci el";
+  const detay = [];
+  if (c.durum !== "sifir") {
+    detay.push(`✨ Kozmetik: ${kozmetikSoz(c.kozmetik)}`);
+    if (c.pil != null) detay.push(`🔋 Pil sağlığı: %${c.pil}`);
+    detay.push(`🔧 ${c.degisen?.length ? "Değişen parça: " + c.degisen.join(", ") : "Değişen parça yok"}`);
+    detay.push(`🛡️ ${d.ayar.garantiGun || 30} gün mağaza garantisi`);
+  } else detay.push(c.garanti === "apple" ? "🛡️ Apple Türkiye garantili" : "🛡️ Garantili");
+  if (c.kayit === "tr") detay.push("📶 TR kayıtlı"); else if (KAYIT[c.kayit]) detay.push(`📶 ${KAYIT[c.kayit]}`);
+  const fiyat = c.etiket ? tl(c.etiket) : "Fiyat için yazın";
+  const yer = s ? `${s.ad} mağazamız` : "mağazamız";
+  const sahibinden = {
+    baslik: `${m.ad.toLocaleUpperCase("tr")} | ${c.model} ${c.hafiza} ${c.renk ? c.renk.split(" (")[0] : ""} ${durum.split(",")[0]}`.replace(/\s+/g, " ").trim().slice(0, 80),
+    aciklama: [`${c.model} ${ozellik}`, durum, "", ...detay, "", `💳 Kredi kartına taksit imkânı`, `📍 ${yer}: ${s?.adres || m.adres || ""}`, s?.saat ? `🕙 ${s.saat}` : "", "", "Cihaz mağazamızda test edilerek, alım-satım belgesiyle teslim edilir. Kargo yoktur; İstanbul içi elden teslim."].filter((x) => x !== undefined).join("\n").replace(/\n{3,}/g, "\n\n"),
+  };
+  const instagram = [`📱 ${c.model} ${ozellik}`, `${durum} · ${fiyat}`, "", ...detay, "", `📍 ${yer}${m.instagram ? " · " + m.instagram : ""}`, "DM'den ya da WhatsApp'tan yazın efendim 🙏", "", `#iphone #${sade(c.model).replace(/[^a-z0-9]/g, "")} #ikinciel #${sade(s?.ad || "istanbul").replace(/[^a-z]/g, "")} #telefon`].join("\n");
+  const durumMetni = `🔥 ${c.model} ${c.hafiza}${c.renk ? " " + c.renk.split(" (")[0] : ""}\n${durum}${c.durum !== "sifir" ? ` · ${kozmetikSoz(c.kozmetik)}${c.pil != null ? ` · pil %${c.pil}` : ""}` : ""}\n💰 ${fiyat}\n📍 ${yer}`;
+  return { sahibinden, instagram, durum: durumMetni };
+}
+function yeniGelenlerMetni(d, { saat = 24, subeId } = {}, simdi = new Date()) {
+  const liste = Object.values(d.cihazlar).filter((c) => c.stok === "stokta" && (!subeId || c.subeId === subeId) && simdi - new Date(c.alimT || c.t) <= saat * 3600e3).sort((a, b) => a.model.localeCompare(b.model, "tr"));
+  if (!liste.length) return "";
+  return [`✨ *Bugün yeni gelenler* · ${d.ayar.magaza.ad}`, "", ...liste.slice(0, 15).map(cihazSatiri), liste.length > 15 ? `… ve ${liste.length - 15} cihaz daha` : "", "", "Bilgi için yazın efendim 🙏"].filter((x) => x !== "").join("\n");
+}
+
+// 8) Konuşarak kullanım: komut ve soru çözümleme (kural tabanlı)
+const fiyatBul = (t) => {
+  const m = t.match(/(\d{1,3}(?:[.,]\d{3})+|\d{4,6}|\d{1,3}(?:[.,]\d)?)\s*(bin|k\b)?/g) || [];
+  let en = 0;
+  for (const p of m) { const mm = p.match(/(\d{1,3}(?:[.,]\d{3})+|\d{4,6}|\d{1,3}(?:[.,]\d)?)\s*(bin|k\b)?/); let n = Number(mm[1].replace(/[.,](?=\d{3})/g, "").replace(",", ".")); if (mm[2]) n *= 1000; if (n >= 500 && n > en) en = n; }
+  return en;
+};
+function komutCoz(d, metin, { kullaniciId, subeId, simdi = new Date() } = {}) {
+  const t = " " + sade(metin).replace(/[^a-z0-9.,%+ -]/g, " ").replace(/\s+/g, " ") + " ";
+  // --- satış komutu ---
+  if (/ satt?i | sattim | sattik | satis yap| sat /.test(t)) {
+    const p = Object.values(d.personel).find((x) => x.aktif && t.includes(" " + sade(x.ad) + " ")) || d.personel[kullaniciId];
+    const kod = t.match(/ ([a-z]{1,4}-\d{3,6}) /), imei = t.match(/ (\d{15}) /);
+    const q = soruCoz(metin);
+    const sb = subeId || p?.subeId;
+    let adaylar = Object.values(d.cihazlar).filter((c) => c.stok === "stokta");
+    if (kod) adaylar = adaylar.filter((c) => sade(c.kod) === kod[1]);
+    else if (imei) adaylar = adaylar.filter((c) => c.imei === imei[1]);
+    else if (q.model) adaylar = adaylar.filter((c) => c.model === q.model && (!q.hafiza || c.hafiza === q.hafiza) && (!q.renk || c.renk.startsWith(q.renk.halk)) && (!q.durum || c.durum === q.durum));
+    else adaylar = [];
+    adaylar.sort((a, b) => (a.subeId === sb ? 0 : 1) - (b.subeId === sb ? 0 : 1) || String(a.alimT).localeCompare(String(b.alimT)));
+    const fiyat = fiyatBul(t.replace(/ \d{15} /, " ").replace(/ (64|128|256|512) ?(gb)? /g, " ").replace(/ (1|2) ?tb /g, " ").replace(/iphone \d+/g, " "));
+    const yontem = / kart| kredi| pos/.test(t) ? "kart" : / havale| eft| iban/.test(t) ? "havale" : "nakit";
+    const taksit = (t.match(/ (3|6|9|12) taksit/) || [])[1];
+    if (!adaylar.length) return { tur: "hata", cevap: q.model ? `Stokta ${q.model}${q.hafiza ? " " + q.hafiza : ""}${q.renk ? " " + q.renk.halk : ""} bulamadım efendim.` : "Hangi cihazı sattığınızı anlayamadım; model, GB ve renk ya da stok kodu söyleyin." };
+    return { tur: "satis", personelId: p?.id || kullaniciId, cihazId: adaylar[0].id, alternatif: adaylar.length - 1, fiyat: fiyat || adaylar[0].etiket, yontem, taksit: taksit ? Number(taksit) : 1,
+      cevap: `${adHitap(p)} → ${adaylar[0].model} ${adaylar[0].hafiza} ${adaylar[0].renk} (${adaylar[0].kod}) · ${tl(fiyat || adaylar[0].etiket)} · ${ODEME[yontem]}${taksit ? ` ${taksit} taksit` : ""}${adaylar.length > 1 ? ` · stokta ${adaylar.length - 1} benzeri daha var` : ""}` };
+  }
+  return soruCevapla(d, metin, { subeId, simdi });
+}
+function soruCevapla(d, metin, { subeId, simdi = new Date() } = {}) {
+  const t = " " + sade(metin).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ") + " ";
+  const sb = Object.values(d.subeler).find((s) => t.includes(" " + sade(s.ad))) ?.id || subeId;
+  const sbAd = sb ? ` (${d.subeler[sb].ad})` : "";
+  const donem = / dun /.test(t) ? "dun" : / hafta/.test(t) ? "hafta" : / ay | bu ay|aylik| ayin /.test(t) ? "ay" : / yil/.test(t) ? "yil" : "bugun";
+  const ar = aralik(donem, simdi), DON = { bugun: "Bugün", dun: "Dün", hafta: "Bu hafta", ay: "Bu ay", yil: "Bu yıl" }[donem];
+  const r = () => rapor(d, { ...ar, subeId: sb });
+  const p = Object.values(d.personel).find((x) => t.includes(" " + sade(x.ad) + " ") || t.includes(" " + sade(x.ad)));
+  if (p && /prim|kazan|hak edis/.test(t)) { const x = rapor(d, { ...aralik(donem === "bugun" ? "ay" : donem, simdi) }).personel[p.id] || { prim: 0, adet: 0 }; return { tur: "soru", cevap: `${adHitap(p)}: ${donem === "bugun" ? "Bu ay" : DON.toLocaleLowerCase("tr")} ${x.adet} satış, prim ${tl(x.prim)}${x.genelPrim ? ` (kendi satışından ${tl(x.kendiPrim)} + genel kârdan ${tl(x.genelPrim)})` : ""}.` }; }
+  if (p && /kac (tane )?sat|satis|sattı|satti/.test(t)) { const x = r().personel[p.id] || { adet: 0, ciro: 0 }; return { tur: "soru", cevap: `${DON} ${adHitap(p)}: ${x.adet} satış, ciro ${tl(x.ciro)}.` }; }
+  if (/en (cok|fazla) kar|en karli|kar birak/.test(t)) { const m = Object.entries(r().model).sort((a, b) => b[1].kar - a[1].kar)[0]; return { tur: "soru", cevap: m ? `${DON}${sbAd} en çok kâr bıraktıran model: ${m[0]} — ${m[1].adet} adet, toplam kâr ${tl(m[1].kar)}.` : `${DON} satış yok.` }; }
+  if (/en (cok|fazla) sat/.test(t)) { const m = Object.entries(r().model).sort((a, b) => b[1].adet - a[1].adet)[0]; return { tur: "soru", cevap: m ? `${DON}${sbAd} en çok satan: ${m[0]} (${m[1].adet} adet).` : `${DON} satış yok.` }; }
+  if (/ ne soruluyor| talep| kacan| en cok sor/.test(t)) { const x = talepRadari(d, { gun: 7, subeId: sb }, simdi); return { tur: "soru", cevap: x.toplam ? `Son 7 günde ${x.toplam} cihaz sorusu geldi. En çok sorulan: ${x.model.slice(0, 3).map((g) => `${g.ad} (${g.adet})`).join(", ")}.${x.kacan.length ? ` Stokta olmadığı için kaçan: ${x.kacan.slice(0, 3).map((g) => `${g.ad} (${g.adet})`).join(", ")}.` : ""}` : "Son 7 günde kayıtlı talep yok." }; }
+  if (/stok|kac tane|kac adet|var mi|elimizde/.test(t)) {
+    const q = soruCoz(metin);
+    if (q.model) { const l = Object.values(d.cihazlar).filter((c) => aktifMi(c) && c.model === q.model && (!q.hafiza || c.hafiza === q.hafiza) && (!q.renk || c.renk.startsWith(q.renk.halk)) && (!sb || c.subeId === sb)); return { tur: "soru", cevap: `Stokta${sbAd} ${l.length} adet ${q.model}${q.hafiza ? " " + q.hafiza : ""}${q.renk ? " " + q.renk.halk : ""} var${l.length ? ": " + l.slice(0, 5).map((c) => `${c.kod} ${c.hafiza} ${c.renk.split(" (")[0]} ${tl(c.etiket)}`).join(" · ") : ""}.` }; }
+    const o = stokOzeti(d, sb); return { tur: "soru", cevap: `Stokta${sbAd} ${o.cihazAdet} cihaz var, etiket toplamı ${tl(o.etiket)}.` };
+  }
+  if (/kasa|nakit/.test(t)) return { tur: "soru", cevap: `Kasadaki nakit${sbAd}: ${tl(nakitBakiye(d, sb))}.` };
+  if (/veresiye|alacak|borc/.test(t)) { const top = Object.values(d.kisiler).reduce((a, k) => a + Math.max(0, -(k.bakiye || 0)), 0); return { tur: "soru", cevap: `Müşterilerden toplam veresiye alacağı: ${tl(top)}.` }; }
+  if (/ciro|kar|kazanc|satis|kac (tane )?sat|nasil gecti|durum/.test(t)) { const x = r(); return { tur: "soru", cevap: `${DON}${sbAd}: ${x.satisAdet} satış (${x.cihazAdet} cihaz), ciro ${tl(x.ciro)}, brüt kâr ${tl(x.brutKar + x.servisKar)}.` }; }
+  return { tur: "bilinmiyor", cevap: "" };
 }
 
 function apiMetin(d, sonuc) {
@@ -1122,7 +1633,8 @@ function apiMetin(d, sonuc) {
 //  Rol filtresi: personel alış fiyatı/kârı görmesin (ayar kapalıysa)
 // ---------------------------------------------------------------------
 function alisGorur(d, kullanici) {
-  return kullanici?.rol === "yonetici" || !!d.ayar.personelAlisGorur;
+  if (kullanici?.rol === "yonetici") return true;
+  return kullanici?.id && d.personel?.[kullanici.id] ? kisiIzni(d, kullanici.id, "alisGor") : !!d.ayar.personelAlisGorur;
 }
 
 function durumFiltrele(d, kullanici) {
@@ -1266,6 +1778,6 @@ function musteriCevabi(d, metin, { subeId, fiyat = true } = {}) {
   return devret("Bot anlayamadı");
 }
 
-return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, subeKunyesi, musteriCevabi };
+return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, OPERATORLER, HAT_ISLEM, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, IZINLER, kisiIzni, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, stokDetayMetni, stokToptanMetni, stokAdetMetni, stokImeiMetni, csvYap, tabloCoz, AKTARIM_ALANLARI, sutunTahmin, aktarimSatiri, fiyatOnerisi, indirimOnerileri, talepRadari, alimRiskleri, TAKIP_TURLERI, takipListesi, gunSonuOzeti, ilanMetinleri, yeniGelenlerMetni, komutCoz, soruCevapla, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, subeKunyesi, musteriCevabi };
 })();
 export default C;
