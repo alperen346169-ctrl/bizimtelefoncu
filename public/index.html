@@ -1543,7 +1543,9 @@ const ISLEYICILER = {
       d.vitrin[id] = { ...x, id, parti, yukleme, eklendi: olay.t, guncellendi: olay.t };
     }
     vitrinSinirla(d);
-    logEkle(d, olay, `Botun stoğu: ${hazir.length} cihaz (${VITRIN_KAYNAK[kaynak]})${v.degistir ? " · eski liste değişti" : ""}`);
+    // Programdan (WinGSM) otomatik okumada aynı liste tekrar yazılmasın diye son listenin imzası
+    if (v.imza) d.vitrinImza = { imza: String(v.imza).slice(0, 80), t: olay.t, kaynak: String(v.program || "").slice(0, 30), adet: hazir.length };
+    logEkle(d, olay, `Botun stoğu: ${hazir.length} cihaz (${v.program ? v.program + " · otomatik" : VITRIN_KAYNAK[kaynak]})${v.degistir ? " · eski liste değişti" : ""}`);
   },
   "vitrin.sil"(d, v, olay) {
     d.vitrin ||= {};
@@ -6242,6 +6244,7 @@ CIZICILER.vitrin = () => {
       <button class="dugme" data-is="vitrinAc">${ikon("arti")} Cihaz ekle</button>
       ${bulutBot() && S.saglik?.bot?.instagram ? `<button class="dugme" data-is="instagramCek">${kanalIkonu("instagram", 18)} Instagram'dan oku</button>` : ""}</div></div>
     <p class="soluk" style="margin-top:-8px">Müşteri sorunca bot bu listeye bakar${panelStok ? ` (paneldeki ${panelStok} cihazla birlikte)` : ""}. Liste kendiliğinden güncellenir: ekip WhatsApp'tan stok ekranının <b>fotoğrafını / Excel'ini</b> atar, <b>“geldi … / satıldı …”</b> yazar ya da müşteri sorusuna cevap verir. Bot emin olmadığı cihazı ekibe sorar, fiyat uydurmaz.</p>
+    ${d.vitrinImza ? `<p class="durum-not iyi" style="margin:-4px 0 12px">🔄 ${h(d.vitrinImza.kaynak || "Stok programı")}'ndan otomatik okunuyor · son değişiklik ${zamanOnce(d.vitrinImza.t)} (${d.vitrinImza.adet} kayıt)</p>` : ""}
     <div class="rakamlar dort" style="margin-bottom:14px">
       ${rakam("Bilinen cihaz", `${adet}`, `${varlar.length} kayıt`)}
       ${rakam("“Yok” bilgisi", `${yoklar.length}`, "bot soranlara yok der")}
@@ -6366,6 +6369,7 @@ function botAyarlari() {
         <li><b>24 saat kuralı:</b> Bot bir ekip numarasına ancak o numara son 24 saatte bota yazdıysa serbest mesaj atabilir. Ekip sabah bota “günaydın” yazarsa sorular gün boyu serbest gider. Daha garantisi: Meta'da onaylı bir <i>utility</i> şablonu açıp adını sunucuya <code>WA_EKIP_SABLON</code> olarak yazın (metin: “Müşteri sorusu #{{1}}: {{2}} · Cevabınızı bu mesajı yanıtlayarak yazın.”). ${bulut ? (sablon ? `<span class="rozet yesil">Şablon tanımlı</span>` : `<span class="rozet sari">Şablon tanımlı değil</span>`) : ""}</li>
         <li><b>Numara:</b> Botun numarası WhatsApp Cloud API'ye bağlı olmalı. Aynı numarayı hem WhatsApp Business uygulamasında hem botta kullanma (coexistence) Türkiye numaralarında henüz açık olmayabilir; bot için ayrı bir hat açmak en sorunsuz yoldur.</li>
         <li><b>Fotoğraftan okuma</b> ve nazik mesaj için sunucuda <code>ANTHROPIC_API_KEY</code> tanımlı olmalı. ${bulut ? (S.saglik?.yz ? `<span class="rozet yesil">Bağlı</span>` : `<span class="rozet sari">Bağlı değil</span>`) : ""} Excel ve yazılı komutlar yapay zekâsız da çalışır.</li>
+        <li><b>Stok programından otomatik okuma (ekip hiçbir şey yapmaz):</b> program tarayıcıdan açılıyorsa canlı sitenin GitHub deposunda Settings › Secrets and variables › Actions altına <code>STOK_GIRIS_ADRESI</code>, <code>STOK_KULLANICI</code>, <code>STOK_SIFRE</code>, <code>STOK_LISTE_ADRESI</code>, <code>BOT_API</code>, <code>STOK_AKTARIM_ANAHTARI</code> girilir (aynı anahtar sunucuya da). Liste 15 dakikada bir okunur; bu durumda yukarıdaki “Stok listem eksiksiz” kutusunu işaretleyin. ${S.durum.vitrinImza ? `<span class="rozet yesil">Çalışıyor · ${zamanOnce(S.durum.vitrinImza.t)}</span>` : `<span class="rozet sari">Kurulmadı</span>`}</li>
         <li><b>Instagram</b> için <code>IG_TOKEN</code> (Instagram API with Instagram Login) gerekir; gönderi açıklamalarından model, hafıza, pil ve fiyat okunur.</li>
       </ul></details>
   </section>`;

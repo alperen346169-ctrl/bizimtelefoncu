@@ -38,6 +38,13 @@ Dükkân stokta WinGSM gibi kendi programını kullanıyorsa panel **“Yalnızc
 3. **Komutlar** (ekip numarasından): `geldi 13 pro 128 mavi pil 89 32500` · `satıldı 13 pro mavi` · `14 pro bitti` · `fiyat 13 pro 128 31500` · `stok` · `bekleyen` · `yardım`. Cevabın başına `!` konursa bot metni aynen iletir.
 4. **Instagram:** `IG_TOKEN` tanımlıysa ve ayar açıksa gece yedeğiyle birlikte gönderi açıklamalarından stok okunur (Botun stoğu sayfasından elle de çalıştırılabilir; “satıldı” yazan gönderiler alınmaz).
 
+**Stok programından otomatik okuma (ekip hiçbir şey yapmaz):** program (WinGSM vb.) tarayıcıdan açılıyorsa `.github/workflows/stok-oku.yml` her 15 dakikada (09:00–23:00) dükkânın kendi hesabıyla programa girer, stok listesini okur (sayfa sayfa) ve `/api/stok-aktar` ile botun stoğuna yazar. Yalnızca okur, programda hiçbir şeyi değiştirmez. Alış fiyatı ve IMEI kaydedilmez.
+- GitHub › Settings › Secrets and variables › Actions › *New repository secret*: `STOK_GIRIS_ADRESI` (giriş sayfası), `STOK_KULLANICI`, `STOK_SIFRE` (mümkünse yalnızca stok görebilen ayrı kullanıcı), `STOK_LISTE_ADRESI` (girişten sonra stok listesinin adresi), `BOT_API` (`https://iivxwebijqgqmvvcwosd.supabase.co/functions/v1`), `STOK_AKTARIM_ANAHTARI` (en az 24 karakterlik rastgele bir metin).
+- Aynı `STOK_AKTARIM_ANAHTARI` Supabase › Edge Functions › Secrets'a da girilir.
+- İlk denemede Actions › *Stok oku* › *Run workflow*. Okuma yarım kalırsa (önceki listenin %30'undan az cihaz) liste değiştirilmez; aynı liste tekrar yazılmaz.
+- Bu açıkken Ayarlar › Mesaj asistanı'nda “Stok listem eksiksiz” işaretlenir; bot listede olmayanı ekibe sormadan “yok” der.
+- Program giriş için SMS/doğrulama kodu istiyorsa otomatik giriş yapılamaz.
+
 Meta kuralları:
 - Bot bir ekip numarasına ancak o numara son 24 saat içinde bota yazdıysa serbest mesaj atabilir. Garantili yol: Meta'da onaylı bir *utility* şablonu açıp adını `WA_EKIP_SABLON` olarak tanımlamak. Gövde iki değişkenli olmalı, örnek: `Müşteri sorusu #{{1}}: {{2}} · Cevabınızı bu mesajı yanıtlayarak yazın.`
 - Aynı numarayı hem WhatsApp Business uygulamasında hem botta kullanma (coexistence) Türkiye numaralarında henüz açık olmayabilir; bot için ayrı bir hat açmak en sorunsuz yoldur.

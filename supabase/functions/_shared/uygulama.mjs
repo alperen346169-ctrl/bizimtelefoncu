@@ -203,6 +203,26 @@ const UCLAR = {
     return hataYanit("Bilinmeyen işlem.", 404);
   },
 
+  // ---- dükkânın stok programından (WinGSM vb.) otomatik okunan liste: scripts/stok-oku.mjs gönderir ----
+  async "POST stok-aktar"(req) {
+    const a = env("STOK_AKTARIM_ANAHTARI"), v = req.headers.get("x-stok-anahtari") || "";
+    if (a.length < 24 || v.length !== a.length || v !== a) return hataYanit("Yetkisiz.", 401);
+    const b = await govde(req);
+    if (!Array.isArray(b.satirlar)) return hataYanit("satirlar gerekli.");
+    const program = String(b.program || "Stok programı").slice(0, 30);
+    const d = await durumGetir();
+    const satirlar = b.satirlar.slice(0, 5000).map((r) => (Array.isArray(r) ? r.slice(0, 40).map((x) => String(x ?? "").slice(0, 200)) : []));
+    const kayitlar = C.tablodanVitrin(satirlar, d);
+    if (!kayitlar.length) return hataYanit("Tabloda cihaz bulunamadı; botun stoğu değiştirilmedi.", 422);
+    // Okuma yarım kaldıysa (sayfa yüklenmedi, oturum düştü) listeyi silip botu yanıltma
+    const onceki = d.vitrinImza?.adet || 0;
+    if (onceki >= 10 && kayitlar.length < onceki * 0.3 && !b.zorla) return hataYanit(`Okunan ${kayitlar.length} cihaz önceki listenin (${onceki}) çok altında; okuma hatası olabilir, liste değiştirilmedi.`, 409);
+    const imza = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(kayitlar)))), (x) => x.toString(16).padStart(2, "0")).join("");
+    if (d.vitrinImza?.imza === imza) return json({ ok: true, adet: kayitlar.length, degismedi: true });
+    await olayEkle("vitrin.liste", () => ({ kaynak: "liste", degistir: true, imza, program, kayitlar: kayitlar.map((k) => ({ ...k, kim: `${program} (otomatik)` })) }), null);
+    return json({ ok: true, adet: kayitlar.length });
+  },
+
   // ---- yedekten geri yükleme (yalnızca boş sitede, kurulum koduyla) ----
   async "POST geri-yukle"(req) {
     const kod = env("KURULUM_KODU");
@@ -245,7 +265,7 @@ const UCLAR = {
   },
 };
 
-const ACIK = new Set(["GET saglik", "POST kurulum", "POST giris", "POST cikis", "POST geri-yukle", "GET stok", "POST mesaj-gelen", "GET yedek", "POST gece-yedegi"]);
+const ACIK = new Set(["POST stok-aktar", "GET saglik", "POST kurulum", "POST giris", "POST cikis", "POST geri-yukle", "GET stok", "POST mesaj-gelen", "GET yedek", "POST gece-yedegi"]);
 
 // Panel başka adresten (GitHub Pages) çağırdığı için tarayıcıya izin başlıkları gerekir
 function corsEkle(req, res) {

@@ -186,3 +186,21 @@ test("panelden fotoğraf okuma ve Instagram'dan stok", async () => {
   const i = await cagir("/api/bot/instagram", { method: "POST", oturum: yon, govde: {} });
   assert.match(i.j.mesaj, /Instagram bağlı değil/);
 });
+
+test("stok programından otomatik okuma: anahtarla kabul, aynı liste tekrar yazılmaz, yarım okuma reddedilir", async () => {
+  process.env.STOK_AKTARIM_ANAHTARI = "a".repeat(30);
+  const gonder = (satirlar, anahtar = "a".repeat(30)) => api(new Request("https://site.test/api/stok-aktar", { method: "POST", headers: { "content-type": "application/json", "x-stok-anahtari": anahtar }, body: JSON.stringify({ program: "WinGSM", satirlar }) })).then(async (r) => ({ status: r.status, j: await r.json() }));
+  const baslik = ["Stok Kodu", "Ürün Adı", "GB", "Renk", "Pil", "Alış Fiyatı", "Satış Fiyatı"];
+  const liste = Array.from({ length: 12 }, (_, i) => [`ST${i}`, i % 2 ? "iPhone 15 Pro" : "iPhone 13", i % 2 ? "256" : "128", "Siyah", "%90", "20.000", `${30000 + i * 100} TL`]);
+  assert.equal((await gonder([baslik, ...liste], "yanlis")).status, 401);
+  let r = await gonder([baslik, ...liste]);
+  assert.equal(r.status, 200); assert.equal(r.j.adet, 12);
+  await guncel();
+  const kayit = Object.values(durum.vitrin).find((x) => x.model === "iPhone 15 Pro");
+  assert.equal(kayit.fiyat, 30100, "alış değil satış fiyatı"); assert.equal(kayit.kim, "WinGSM (otomatik)");
+  assert.equal((await gonder([baslik, ...liste])).j.degismedi, true);
+  assert.equal((await gonder([baslik, ...liste.slice(0, 2)])).status, 409);
+  assert.equal((await gonder([["boş"]])).status, 422);
+  await yazi("905550000077", "15 pro 256 var mı");
+  assert.match(sonGiden("905550000077").text.body, /30\.100/);
+});

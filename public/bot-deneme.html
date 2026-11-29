@@ -1217,7 +1217,9 @@ const ISLEYICILER = {
       d.vitrin[id] = { ...x, id, parti, yukleme, eklendi: olay.t, guncellendi: olay.t };
     }
     vitrinSinirla(d);
-    logEkle(d, olay, `Botun stoğu: ${hazir.length} cihaz (${VITRIN_KAYNAK[kaynak]})${v.degistir ? " · eski liste değişti" : ""}`);
+    // Programdan (WinGSM) otomatik okumada aynı liste tekrar yazılmasın diye son listenin imzası
+    if (v.imza) d.vitrinImza = { imza: String(v.imza).slice(0, 80), t: olay.t, kaynak: String(v.program || "").slice(0, 30), adet: hazir.length };
+    logEkle(d, olay, `Botun stoğu: ${hazir.length} cihaz (${v.program ? v.program + " · otomatik" : VITRIN_KAYNAK[kaynak]})${v.degistir ? " · eski liste değişti" : ""}`);
   },
   "vitrin.sil"(d, v, olay) {
     d.vitrin ||= {};

@@ -1,0 +1,48 @@
+# Dükkânın stok programındaki (WinGSM vb.) listeyi 15 dakikada bir okuyup botun stoğuna yazar.
+# Çalışması için Settings › Secrets and variables › Actions altında şu sırlar girilmeli:
+#   STOK_GIRIS_ADRESI, STOK_KULLANICI, STOK_SIFRE, STOK_LISTE_ADRESI, BOT_API, STOK_AKTARIM_ANAHTARI
+# Sırlar girilmediyse iş hiçbir şey yapmadan biter. GitHub zamanlanmış işleri birkaç dakika gecikmeli çalıştırabilir.
+name: Stok oku
+
+on:
+  schedule:
+    - cron: "*/15 6-19 * * *"   # Türkiye saatiyle 09:00–22:59 arası, 15 dakikada bir
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stok-oku
+  cancel-in-progress: false
+
+jobs:
+  oku:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      STOK_GIRIS_ADRESI: ${{ secrets.STOK_GIRIS_ADRESI }}
+      STOK_KULLANICI: ${{ secrets.STOK_KULLANICI }}
+      STOK_SIFRE: ${{ secrets.STOK_SIFRE }}
+      STOK_LISTE_ADRESI: ${{ secrets.STOK_LISTE_ADRESI }}
+      BOT_API: ${{ secrets.BOT_API }}
+      STOK_AKTARIM_ANAHTARI: ${{ secrets.STOK_AKTARIM_ANAHTARI }}
+      STOK_PROGRAM_ADI: ${{ vars.STOK_PROGRAM_ADI }}
+      STOK_TABLO: ${{ vars.STOK_TABLO }}
+    steps:
+      - name: Ayar var mı
+        id: ayar
+        run: |
+          if [ -n "$STOK_GIRIS_ADRESI" ] && [ -n "$STOK_SIFRE" ] && [ -n "$BOT_API" ] && [ -n "$STOK_AKTARIM_ANAHTARI" ]; then echo "hazir=1" >> "$GITHUB_OUTPUT"; else echo "Stok okuma ayarlanmamış, atlanıyor."; fi
+      - uses: actions/checkout@v4
+        if: steps.ayar.outputs.hazir == '1'
+      - uses: actions/setup-node@v4
+        if: steps.ayar.outputs.hazir == '1'
+        with:
+          node-version: 22
+      - name: Tarayıcıyı hazırla
+        if: steps.ayar.outputs.hazir == '1'
+        run: npm install --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+      - name: Stoğu oku ve gönder
+        if: steps.ayar.outputs.hazir == '1'
+        run: node scripts/stok-oku.mjs
