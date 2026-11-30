@@ -1,0 +1,7 @@
+{
+  "name": "stok-okuyucu",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node servis.mjs" },
+  "dependencies": { "playwright": "1.49.1" }
+}

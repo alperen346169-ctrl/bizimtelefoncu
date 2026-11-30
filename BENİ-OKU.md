@@ -38,7 +38,17 @@ Dükkân stokta WinGSM gibi kendi programını kullanıyorsa panel **“Yalnızc
 3. **Komutlar** (ekip numarasından): `geldi 13 pro 128 mavi pil 89 32500` · `satıldı 13 pro mavi` · `14 pro bitti` · `fiyat 13 pro 128 31500` · `stok` · `bekleyen` · `yardım`. Cevabın başına `!` konursa bot metni aynen iletir.
 4. **Instagram:** `IG_TOKEN` tanımlıysa ve ayar açıksa gece yedeğiyle birlikte gönderi açıklamalarından stok okunur (Botun stoğu sayfasından elle de çalıştırılabilir; “satıldı” yazan gönderiler alınmaz).
 
-**Stok programından otomatik okuma (ekip hiçbir şey yapmaz):** program (WinGSM vb.) tarayıcıdan açılıyorsa `.github/workflows/stok-oku.yml` her 15 dakikada (09:00–23:00) dükkânın kendi hesabıyla programa girer, stok listesini okur (sayfa sayfa) ve `/api/stok-aktar` ile botun stoğuna yazar. Yalnızca okur, programda hiçbir şeyi değiştirmez. Alış fiyatı ve IMEI kaydedilmez.
+**Stok programından otomatik okuma (ekip hiçbir şey yapmaz):** program (WinGSM vb.) internetten açılan bir siteyse okuyucu her 15 dakikada dükkânın kendi hesabıyla programa girer, stok listesini okur (sayfa sayfa) ve `/api/stok-aktar` ile botun stoğuna yazar. Dükkânda hiçbir bilgisayarın açık kalması gerekmez. Yalnızca okur, programda hiçbir şeyi değiştirmez. Alış fiyatı ve IMEI kaydedilmez. Kod: `stok-okuyucu/`.
+
+Önce kontrol: telefonda Wi-Fi kapalıyken (mobil veriyle) programın giriş sayfası açılıyorsa buluttan okunabilir. Adres `192.168…`, `10.…` ya da `localhost` ise program yalnızca dükkânın ağında çalışıyordur; buluttan okunamaz.
+
+**Railway'de (önerilen, Evolution ile aynı yerde):**
+- Railway projesinde *New › GitHub Repo* › bu depo. Servisin *Settings › Root Directory* alanına `stok-okuyucu` yazılır; Dockerfile kendiliğinden bulunur. *Region* olarak Avrupa seçilir.
+- *Variables*: `STOK_GIRIS_ADRESI`, `STOK_KULLANICI`, `STOK_SIFRE`, `STOK_LISTE_ADRESI`, `BOT_API`, `STOK_AKTARIM_ANAHTARI` (aşağıdaki açıklamalarla aynı). İsteğe bağlı: `OKUMA_ARALIGI_DAKIKA` (15), `CALISMA_SAATLERI` (`08-23`, Türkiye saati; gün boyu için `00-24`).
+- *Deployments › View logs*: her okumada “Okundu: N satır … botun stoğu güncellendi” ya da hata satırı görünür. Okuma başarısız olursa 3 dakika sonra yeniden dener; botta eski liste kalır.
+- Daha ucuzu: `TEK_SEFER=1` değişkeni ve *Settings › Cron Schedule* `*/15 5-19 * * *` (UTC) ile servis yalnızca okurken çalışır.
+
+**GitHub'da (ücretsiz, ama zamanlanmış işler gecikebilir ve sunucular yurt dışında):** `.github/workflows/stok-oku.yml` 09:00–23:00 arası 15 dakikada bir çalışır.
 - GitHub › Settings › Secrets and variables › Actions › *New repository secret*: `STOK_GIRIS_ADRESI` (giriş sayfası), `STOK_KULLANICI`, `STOK_SIFRE` (mümkünse yalnızca stok görebilen ayrı kullanıcı), `STOK_LISTE_ADRESI` (girişten sonra stok listesinin adresi), `BOT_API` (`https://iivxwebijqgqmvvcwosd.supabase.co/functions/v1`), `STOK_AKTARIM_ANAHTARI` (en az 24 karakterlik rastgele bir metin).
 - Aynı `STOK_AKTARIM_ANAHTARI` Supabase › Edge Functions › Secrets'a da girilir.
 - İlk denemede Actions › *Stok oku* › *Run workflow*. Okuma yarım kalırsa (önceki listenin %30'undan az cihaz) liste değiştirilmez; aynı liste tekrar yazılmaz.
