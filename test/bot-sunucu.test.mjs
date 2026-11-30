@@ -77,7 +77,7 @@ test("ekip 'Yanıtla' ile cevaplar: müşteriye fiyatlı cevap gider, bot öğre
   const baglam = durum.mesajlar.at(-1).ekip.mesajIdleri[0];
   await yazi(EKIP, "var 32500 mavi pil 89 değişen yok", baglam);
   assert.match(sonGiden(MUSTERI).text.body, /32\.500/);
-  assert.match(sonGiden(MUSTERI).text.body, /değişen parça yok/);
+  assert.doesNotMatch(sonGiden(MUSTERI).text.body, /değişen parça yok/); assert.match(sonGiden(MUSTERI).text.body, /🔵 Mavi/);
   assert.match(sonGiden(EKIP).text.body, /#1 müşteriye gönderildi/);
   await guncel();
   const m = durum.mesajlar.find((x) => x.ekip?.no === 1);

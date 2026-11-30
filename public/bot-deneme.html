@@ -326,6 +326,9 @@ const VARSAYILAN_AYAR = {
     instagram: false,        // Instagram gönderilerinden stok öğren
     yzDuzelt: true,          // ekibin serbest cevabını (yapay zekâ bağlıysa) nazik bir mesaja çevir
     bekletmeMetni: "Merhabalar efendim 😊 Hemen kontrol edip size dönüyorum 🙏",
+    asistanAdi: "Selin",     // karşılamada kendini bu adla tanıtır (boşsa adsız)
+    servisSube: "Tuzla",     // teknik servis bu şubede: servis sorusuna fiyat vermeden o şubenin künyesi gider (şube yoksa panele düşer)
+    yzCevap: true,           // kural botunun anlamadığı mesajları yapay zekâ cevaplasın (sunucuda ANTHROPIC_API_KEY varsa)
   },
 };
 
@@ -1931,17 +1934,26 @@ function soruCoz(metin) {
 }
 
 
+// Renk adının yanına konan emoji (halk arasındaki ada göre: "Beyaz (Yıldız Işığı)" → ⚪)
+const RENK_EMOJI = [[/mavi|lacivert|abis|buzul/, "🔵"], [/sari|altin|col titanyum/, "🟡"], [/beyaz|gumus|yildiz isigi/, "⚪"], [/siyah|gece yarisi|grafit|uzay/, "⚫"],
+  [/kirmizi|bordo|burgonya|product/, "🔴"], [/mor/, "🟣"], [/yesil/, "🟢"], [/turuncu/, "🟠"], [/pembe/, "🩷"]];
+function renkEmoji(renk) {
+  const t = sade(String(renk || "").split("(")[0]) || sade(renk);
+  return (RENK_EMOJI.find(([re]) => re.test(t)) || [])[1] || "";
+}
+const renkYaz = (renk) => (renk ? ` ${renkEmoji(renk) ? renkEmoji(renk) + " " : ""}${renk}` : "");
+// Değişen parça yalnızca varsa yazılır; kutu ve fatura bilgisi de yalnızca varsa
 function cihazSatiri(c) {
   if (c.vitrin) return vitrinSatiri(c);
   const p = [c.hafiza, DURUMLAR[c.durum].toLocaleLowerCase("tr")];
   if (c.durum !== "sifir") {
     p.push(kozmetikSoz(c.kozmetik));
     if (c.pil != null) p.push(`pil %${c.pil}`);
-    p.push(c.degisen?.length ? `değişen: ${c.degisen.join(", ").toLocaleLowerCase("tr")}` : "değişen parça yok");
+    if (c.degisen?.length) p.push(`değişen: ${c.degisen.join(", ").toLocaleLowerCase("tr")}`);
     if (c.kutu) p.push("kutulu");
   } else p.push(c.garanti === "apple" ? "Apple garantili" : "garantili");
   if (c.kayit !== "tr") p.push(KAYIT[c.kayit].toLocaleLowerCase("tr"));
-  return `📱 ${c.model}${c.renk ? " " + c.renk : ""} · ${p.join(" · ")}${c.etiket ? ` — *${tl(c.etiket)}*` : ""}`;
+  return `📱 ${c.model}${renkYaz(c.renk)} · ${p.join(" · ")}${c.etiket ? ` — *${tl(c.etiket)}*` : ""}`;
 }
 // Botun stoğundaki (ekipten/listeden öğrenilen) cihaz: yalnızca bilinen bilgiler yazılır, uydurulmaz
 function vitrinSatiri(c, { adet = false } = {}) {
@@ -1950,14 +1962,30 @@ function vitrinSatiri(c, { adet = false } = {}) {
   if (c.durum !== "sifir") {
     if (c.kozmetik != null) p.push(kozmetikSoz(c.kozmetik));
     if (c.pil != null) p.push(`pil %${c.pil}`);
-    if (Array.isArray(c.degisen)) p.push(c.degisen.length ? `değişen: ${c.degisen.join(", ").toLocaleLowerCase("tr")}` : "değişen parça yok");
-  }
+    if (Array.isArray(c.degisen) && c.degisen.length) p.push(`değişen: ${c.degisen.join(", ").toLocaleLowerCase("tr")}`);
+  } else if (!c.marka || c.marka === "Apple") p.push("Apple garantili");
   if (c.kutu) p.push("kutulu");
   if (adet && (c.adet || 1) > 1) p.push(`${c.adet} adet`);
   const ad = c.marka && c.marka !== "Apple" && !sade(c.model).startsWith(sade(c.marka)) ? `${c.marka} ${c.model}` : c.model;
   const ek = p.filter(Boolean);
-  return `📱 ${ad}${c.renk ? " " + c.renk : ""}${ek.length ? " · " + ek.join(" · ") : ""}${c.etiket ? ` — *${tl(c.etiket)}*` : ""}${c.link ? `\n📸 ${c.link}` : ""}`;
+  return `📱 ${ad}${renkYaz(c.renk)}${ek.length ? " · " + ek.join(" · ") : ""}${c.etiket ? ` — *${tl(c.etiket)}*` : ""}${c.link ? `\n📸 ${c.link}` : ""}`;
 }
+// Dükkân kuralları (bizim-telefoncu-whatsapp): sabit metinler
+const KUNYE_KAPANIS = "Sizleri mağazamızda çay/kahve içmeye bekleriz efendim ☕🌷";
+const BOT_METIN = {
+  pazarlik: "Fiyatlarımız güncel piyasa fiyatlarıdır efendim 🙏 Cihazı mağazamızda yakından görmenizi çok isteriz, ekip arkadaşlarımız sizi ağırlar 🌷 🙂",
+  servis: "Teknik servis hizmetimizi yalnızca {sube} mağazamızda veriyoruz efendim 🌷 Cihazınızı görerek değerlendirmemiz gerekiyor, bizi arayabilir ya da mağazamıza uğrayabilirsiniz 🙂",
+  panelIlk: "Anlayışınız için çok teşekkür ederim efendim 🙏 Mesajınız ekip arkadaşımızda, en kısa sürede size dönüş yapacak 🌷🙂",
+  panelTekrar: "Mesajınızı ekip arkadaşıma ilettim efendim, en kısa sürede dönüş yapacak 🙏",
+  panelSon: "Mesajınız ekip arkadaşlarımıza ulaştı efendim 🙏 En kısa sürede size dönüş yapılacak.",
+};
+function karsilamaMetni(bot, { sa = false, tekrar = false } = {}) {
+  const bas = `${sa ? "Aleyküm selam" : "Merhabalar"} efendim, ${tekrar ? "tekrar " : ""}hoş geldiniz 🌷`;
+  if (tekrar) return `${bas} Size nasıl yardımcı olabilirim? 🙂`;
+  const ad = String(bot?.asistanAdi ?? "").trim();
+  return `${bas} ${ad ? `Ben ${ad}, ` : ""}7/24 buradayım ve size anında cevap veriyorum ✨ Hangi model ve kaç GB'lık bir iPhone'a bakıyorsunuz? Sıfır mı ikinci el mi tercih edersiniz? 🙂`;
+}
+const servisSubesi = (d) => { const ad = sade(botAyar(d).servisSube || ""); return ad ? Object.values(d.subeler || {}).find((s) => s.aktif !== false && sade(s.ad) === ad) || null : null; };
 function subeKunyesi(s) {
   if (!s) return "";
   return [`📍 *${s.ad} mağazamız:* ${s.adres || ""}`, s.tarif ? `🧭 ${s.tarif}` : "", s.saat ? `🕙 ${s.saat}` : "", s.harita ? `🗺️ ${s.harita}` : "", s.telefon ? `📞 ${telefonGoster(s.telefon)}` : ""].filter(Boolean).join("\n");
@@ -1987,13 +2015,19 @@ function musteriCevabi(d, metin, { subeId, fiyat = true, simdi = new Date() } = 
   const bilinmiyor = stokBilinmiyorMu(d); // stok başka programda: bot her cihazı bilmez, bilmediğini ekibe sorar
   const devret = (neden) => ({ tur: "devret", anlasildi: false, neden, metin: "", cihazlar: [] });
   const cevap = (govde, cihazlar = []) => ({ tur: "cevap", anlasildi: true, metin: govde, cihazlar });
-  if (RE.pazarlik.test(t)) return devret("Pazarlık / son fiyat");
+  // Pazarlık panele düşmez: nazik sabit cevap, indirim sözü yok
+  if (RE.pazarlik.test(t) && !RE.sikayet.test(t)) return { ...cevap(BOT_METIN.pazarlik), pazarlik: true };
   if (RE.sikayet.test(t)) return devret("Şikâyet, iade veya arıza");
-  if (RE.servis.test(t)) return devret("Servis / tamir sorusu");
+  if (RE.servis.test(t)) {
+    const ss = servisSubesi(d);
+    // Teknik servis: fiyat verilmez, servis veren şubenin künyesi gider
+    if (ss) return cevap(`${BOT_METIN.servis.replace("{sube}", ss.ad)}\n\n${subeKunyesi(ss)}\n\n${KUNYE_KAPANIS}`);
+    return devret("Servis / tamir sorusu");
+  }
   const parcalar = [];
   let bilgi = false;
   // Takas / cihaz satmak: kendi telefonundan bahsediyor, stok listeleme
-  if (RE.takas.test(t)) return cevap(`Merhabalar efendim 😊 Takas ve cihaz alımında değerlendirmeyi cihazı görerek yapıyoruz 🤝 ${bu?.ad || ""} mağazamıza uğrarsanız ustalarımız hemen fiyat verir.\n\n${subeKunyesi(bu)}`);
+  if (RE.takas.test(t)) return cevap(`Merhabalar efendim 🌷 Takas ve cihaz alımında değerlendirmeyi cihazı görerek yapıyoruz 🤝 ${bu?.ad || ""} mağazamıza uğrarsanız ekip arkadaşlarımız hemen fiyat verir 🙂\n\n${subeKunyesi(bu)}\n\n${KUNYE_KAPANIS}`);
   if (RE.kargo.test(t)) { parcalar.push("Kargo ve il dışına gönderimimiz yok efendim 🙏 Yalnızca İstanbul içinde elden teslim yapıyoruz."); bilgi = true; }
   const konumIste = RE.konum.test(t);
   if (!konumIste && RE.saat.test(t)) { parcalar.push(`Çalışma saatlerimiz efendim 🕙\n${subeler.map((s) => `*${s.ad}:* ${s.saat || "—"}`).join("\n")}`); bilgi = true; }
@@ -2057,9 +2091,9 @@ function musteriCevabi(d, metin, { subeId, fiyat = true, simdi = new Date() } = 
   // Selam / kısa karşılama: cevapla
   if (!bilgi && !konumIste && /^ ?(sa|sa as|selam|selamlar|slm|selamun aleykum|selamin aleykum|s a|merhaba|merhabalar|mrb|mrb lar|iyi gunler|iyi aksamlar|gunaydin|hayirli isler|kolay gelsin|hey|alo)( (abi|abla|hocam|kardes|efendim|usta))? ?$/.test(t)) {
     const sa = /^ ?(sa|s a|sa as|selamun|selamin)/.test(t);
-    return cevap(`${sa ? "Aleyküm selam" : "Merhabalar"} efendim, hoş geldiniz 😊 Hangi model ve kaç GB'lık bir iPhone'a bakıyorsunuz? Sıfır mı ikinci el mi tercih edersiniz?`);
+    return { ...cevap(karsilamaMetni(bot, { sa })), selam: sa ? "sa" : "merhaba" };
   }
-  if (konumIste) parcalar.push(`Merhabalar efendim 😊\n\n${subeKunyesi(bu)}${diger.length ? `\n\nDiğer mağazamız:\n${diger.map(subeKunyesi).join("\n\n")}` : ""}`);
+  if (konumIste) parcalar.push(`Merhabalar efendim 🌷\n\n${subeKunyesi(bu)}${diger.length ? `\n\nDiğer mağazamız:\n${diger.map(subeKunyesi).join("\n\n")}` : ""}\n\n${KUNYE_KAPANIS}`);
   if (bilgi) return cevap(parcalar.join("\n\n"));
   return devret("Bot anlayamadı");
 }
@@ -2496,12 +2530,23 @@ function musteriMesaji(d, m, simdi = new Date()) {
     const bekleyen = bekleyenSorular(d).find((x) => ayniKisi(x) && x.ekip.tur === "stok" && x.ekip.soru?.model === r.soru.model && zamanMs(simdi) - Date.parse(x.t) < 30 * 60e3);
     if (bekleyen) return { r, cevap: "", bekletme: "", ekibe: null, neden: `Aynı soru ekipte bekliyor (#${bekleyen.ekip.no})`, kisiler: [] };
   }
+  const ayni = (x) => x.kanal === m.kanal && ((m.telefon && telefonDuzenle(x.telefon) === telefonDuzenle(m.telefon)) || (m.hedef && x.hedef === m.hedef));
+  const bugun = (d.mesajlar || []).filter((x) => ayni(x) && zamanMs(simdi) - Date.parse(x.t) < 24 * 3600e3);
+  // Aynı gün tekrar selam veren müşteriye tanıtım tekrarlanmaz
+  const cevapMetni = r.tur !== "cevap" ? "" : r.selam && bugun.length ? karsilamaMetni(bot, { sa: r.selam === "sa", tekrar: true }) : r.metin;
+  // Panele düşen mesaj: 1. kez teşekkür, 2. kez "ilettim", 3. kez son bilgi, sonrasında müşteriye mesaj gitmez
+  let bilgi = "", kac = 0;
+  if (r.tur === "devret") {
+    kac = bugun.filter((x) => x.neden && !/^Stok|^Stokta|Aynı soru ekipte|bot sessiz/.test(x.neden)).length + 1;
+    bilgi = kac === 1 ? BOT_METIN.panelIlk : kac === 2 ? BOT_METIN.panelTekrar : kac === 3 ? BOT_METIN.panelSon : "";
+  }
+  const neden = r.tur === "cevap" ? "" : r.tur === "ekibe" ? (ekibe ? "Stok ekibe soruldu" : "Stokta mı bilinmiyor (ekip numarası yok)") : ekibe ? `${r.neden} · ekibe iletildi` : r.neden;
   return {
-    r, cevap: r.tur === "cevap" ? r.metin : "",
-    // "bakıp dönüyorum" yalnızca stok sorusunda; pazarlık/şikâyet gibi mesajlar eskisi gibi cevapsız bekler (ekip ya da panel cevaplar)
-    bekletme: r.tur === "ekibe" ? r.bekletme : "",
+    r, cevap: cevapMetni,
+    // "bakıp dönüyorum" stok sorusunda; panele düşen mesajda müşteriye bilgi mesajı
+    bekletme: r.tur === "ekibe" ? r.bekletme : bilgi,
     ekibe: ekibe ? { tur: r.tur === "ekibe" ? "stok" : "devret", soru: r.soru || null, neden: r.tur === "ekibe" ? "Stok sorusu" : r.neden } : null,
-    neden: r.tur === "cevap" ? "" : r.tur === "ekibe" ? (ekibe ? "Stok ekibe soruldu" : "Stokta mı bilinmiyor (ekip numarası yok)") : ekibe ? `${r.neden} · ekibe iletildi` : r.neden,
+    neden: kac > 1 ? `${neden} (${kac}. kez)` : neden,
     kisiler: ekibe ? kisiler : [],
   };
 }
@@ -2605,7 +2650,7 @@ function instagramKayitlari(gonderiler, simdi = new Date()) {
   return (gonderiler || []).filter((p) => p && (!p.timestamp || Date.parse(p.timestamp) >= sinir)).map((p) => { const k = ilanCoz(p.caption); return k ? { ...k, link: p.permalink || "" } : null; }).filter(Boolean);
 }
 
-return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, OPERATORLER, HAT_ISLEM, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, IZINLER, kisiIzni, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, stokDetayMetni, stokToptanMetni, stokAdetMetni, stokImeiMetni, csvYap, tabloCoz, AKTARIM_ALANLARI, sutunTahmin, aktarimSatiri, fiyatOnerisi, indirimOnerileri, talepRadari, alimRiskleri, TAKIP_TURLERI, takipListesi, gunSonuOzeti, ilanMetinleri, yeniGelenlerMetni, komutCoz, soruCevapla, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, subeKunyesi, musteriCevabi, VITRIN_KAYNAK, botAyar, stokBilinmiyorMu, ekipUyesi, ekipListesi, vitrinCihaz, botStogu, vitrinListesi, vitrinEslesen, listeYeniMi, cihazBilgisiCoz, ilanCoz, ekipKomutuCoz, ekipCevabiCoz, efendimli, ekipSoruMetni, ekipSablonParametreleri, ekipYardimMetni, vitrinOzetMetni, bekleyenSorular, bekleyenMetni, listeOnayMetni, ekipMesaji, baglamliMetin, musteriMesaji, xlsxOku, htmlTabloOku, dosyaTablosu, tablodanVitrin, instagramKayitlari };
+return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, OPERATORLER, HAT_ISLEM, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, IZINLER, kisiIzni, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, stokDetayMetni, stokToptanMetni, stokAdetMetni, stokImeiMetni, csvYap, tabloCoz, AKTARIM_ALANLARI, sutunTahmin, aktarimSatiri, fiyatOnerisi, indirimOnerileri, talepRadari, alimRiskleri, TAKIP_TURLERI, takipListesi, gunSonuOzeti, ilanMetinleri, yeniGelenlerMetni, komutCoz, soruCevapla, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, renkEmoji, KUNYE_KAPANIS, BOT_METIN, karsilamaMetni, servisSubesi, subeKunyesi, musteriCevabi, VITRIN_KAYNAK, botAyar, stokBilinmiyorMu, ekipUyesi, ekipListesi, vitrinCihaz, botStogu, vitrinListesi, vitrinEslesen, listeYeniMi, cihazBilgisiCoz, ilanCoz, ekipKomutuCoz, ekipCevabiCoz, efendimli, ekipSoruMetni, ekipSablonParametreleri, ekipYardimMetni, vitrinOzetMetni, bekleyenSorular, bekleyenMetni, listeOnayMetni, ekipMesaji, baglamliMetin, musteriMesaji, xlsxOku, htmlTabloOku, dosyaTablosu, tablodanVitrin, instagramKayitlari };
 })();
 // =====================================================================
 //  Mesaj asistanı · canlı deneme: müşteri ve dükkân ekibi telefonları.
@@ -2675,7 +2720,7 @@ async function musteriYaz(metin, kimAd = S.aktif) {
     balonEkle("ekip", { yon: "gelen", metin: C.ekipSoruMetni(S.d, kayit), wid, no: kayit.ekip.no });
     return aciklama(p.r.tur === "ekibe"
       ? `🔎 <b>${kimAd}</b>: bot ${esc(kayit.ekip.soru?.model || "bu cihazı")} için emin değil. Uydurmadı; müşteriye “bakıp dönüyorum” dedi, ekibe <b>#${kayit.ekip.no}</b> olarak sordu.`
-      : `🧑‍🔧 <b>${kimAd}</b>: ${esc(p.r.neden)}. Bot bunu kendisi cevaplamaz; ekibe <b>#${kayit.ekip.no}</b> olarak iletti.`);
+      : `🧑‍🔧 <b>${kimAd}</b>: ${esc(p.r.neden)}. Bot bunu kendisi cevaplamaz; müşteriye bilgi verdi, ekibe <b>#${kayit.ekip.no}</b> olarak iletti.`);
   }
   aciklama(`📥 <b>${kimAd}</b>: mesaj panele düştü (${esc(p.neden)}).`);
 }
@@ -2748,9 +2793,10 @@ const SENARYO = [
   { foto: true, baslik: "4 · Sabah tek fotoğrafla bütün stok", not: "Ekipten biri stok programının ekranını çekip bota atar (Excel de olur). Bot listeyi okur; gün boyu bu listeden cevap verir." },
   { kim: "Zeynep", metin: "14 pro max var mı? taksit yapıyor musunuz", baslik: "5 · Listeden ve kurallardan anında cevap", not: "Stok, taksit, konum, saat, kargo, garanti soruları ekibi hiç meşgul etmez." },
   { ekip: "satıldı 14 pro max mor", baslik: "6 · Satılınca tek satır", not: "Cihaz satılınca “satıldı …” yazmak yeter; bot onu artık önermez." },
-  { kim: "Ahmet", metin: "son fiyat ne olur", baslik: "7 · Pazarlığı bot yapmaz", not: "Pazarlık, şikâyet, servis gibi mesajlarda bot kendi kafasına göre cevap vermez; ekibe iletir." },
-  { ekip: "31.500 son, akşam gelsin konuşalım", yanitla: true, baslik: "8 · Ekip cevabı bota yazar", not: "Ekip müşteriyle uğraşmadan cevabı bota yazar, bot müşteriye iletir (yapay zekâ bağlıysa daha nazik bir dille)." },
-  { kim: "Ahmet", metin: "Tamam, neredesiniz?", baslik: "9 · Konum ve tarif", not: "Adres, tarif ve çalışma saatleri her saat anında gider." },
+  { kim: "Ahmet", metin: "son fiyat ne olur", baslik: "7 · Pazarlıkta indirim sözü vermez", not: "Bot nazikçe fiyatların güncel piyasa fiyatı olduğunu söyler ve mağazaya davet eder; “olur/olmaz” demez, indirim sözü vermez." },
+  { kim: "Zeynep", metin: "Geçen ay aldığım telefon şarj olmuyor, iade edebilir miyim?", baslik: "8 · Şikâyet ekibe gider", not: "Şikâyet, iade, arıza gibi mesajlarda bot kendi kafasına göre cevap vermez: müşteriye teşekkür eder, mesajı ekibe iletir." },
+  { ekip: "garantide, akşam getirsin bakalım", yanitla: true, baslik: "9 · Ekip cevabı bota yazar", not: "Ekip müşteriyle uğraşmadan cevabı bota yazar, bot müşteriye iletir (yapay zekâ bağlıysa daha nazik bir dille)." },
+  { kim: "Ahmet", metin: "Tamam, neredesiniz?", baslik: "10 · Konum ve tarif", not: "Adres, tarif ve çalışma saatleri her saat anında gider." },
 ];
 async function sonrakiAdim() {
   if (S.mesgul) return;

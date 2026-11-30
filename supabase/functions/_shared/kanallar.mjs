@@ -8,7 +8,6 @@ import C from "./cekirdek.mjs";
 import { durumGetir, olayEkle, ilkKezMi, sohbetSustur, sohbetSessizMi, gidenKaydet, gidenMi } from "./depo.mjs";
 import { env } from "./ortam.mjs";
 import { yzHazir, stokOku, cevapDuzenle, musteriCevabiYaz } from "./yz.mjs";
-import { kurallariUygula, panelBilgisi } from "./kurallar.mjs";
 const GRAPH = () => `https://graph.facebook.com/${env("META_GRAPH_SURUM") || "v21.0"}`;
 // Sonradan cevap iletilebilen kanallar (SMS, e-posta, web formunda cevap anında döner)
 const SONRADAN_ILETILIR = new Set(["whatsapp", "instagram", "messenger", "telegram"]);
@@ -93,10 +92,8 @@ export async function mesajIsle(m, { ekipIletebilir = false, sessiz = false } = 
   if (sessiz) plan = { ...plan, cevap: "", bekletme: "", ekibe: null, kisiler: [], neden: "Personel telefondan konuşuyor (bot sessiz)" };
   // Ekibe ancak WhatsApp bağlıysa ve cevap müşteriye sonradan iletilebiliyorsa sorulur
   if (plan.ekibe && !(ekipIletebilir && SONRADAN_ILETILIR.has(m.kanal) && bagliKanallar().whatsapp)) {
-    plan = { ...plan, ekibe: null, kisiler: [], bekletme: plan.r.tur === "ekibe" ? plan.bekletme : "", neden: plan.r.tur === "ekibe" ? "Stokta mı bilinmiyor" : plan.r.neden };
+    plan = { ...plan, ekibe: null, kisiler: [], neden: plan.r.tur === "ekibe" ? "Stokta mı bilinmiyor" : String(plan.neden || plan.r.neden).replace(" · ekibe iletildi", "") };
   }
-  // Dükkân kuralları: karşılama, pazarlık ve teknik servis cevapları
-  if (!sessiz) plan = kurallariUygula(d, m, plan, new Date());
   // Kural botu anlayamadıysa yapay zekâ dener (stok listesi + dükkân kurallarıyla); cevabı kodla denetlenir
   if (!sessiz && !plan.cevap && plan.r.tur === "devret" && plan.r.neden === "Bot anlayamadı" && !m.metinDisi && yzHazir() && C.botAyar(d).yzCevap !== false) {
     try {
@@ -106,8 +103,6 @@ export async function mesajIsle(m, { ekipIletebilir = false, sessiz = false } = 
       else if (y.neden) plan = { ...plan, neden: `${plan.neden} · ${y.neden}` };
     } catch (e) { console.error("Yapay zekâ cevabı kullanılamadı, kural botu devam ediyor:", e.message); }
   }
-  // Panele düşen mesajda müşteriye bilgi verilir (1. kez teşekkür, 2. kez "ilettim", 3. kez son bilgi)
-  if (!sessiz) plan = panelBilgisi(d, m, plan, new Date());
   const r = plan.r;
   // Talep radarı: hangi cihaz soruldu, stokta var mıydı (kişisel veri yok)
   try {
