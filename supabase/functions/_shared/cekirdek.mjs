@@ -2399,7 +2399,7 @@ function devretPlani(d, m, r, simdi = new Date()) {
 }
 
 // =====================================================================
-//  Yapay zekâ cevabı (her müşteri mesajı önce yapay zekâya sorulur; kural botu yedektir)
+//  Yapay zekâ cevabı: kural botu önce cevaplar; yapay zekâ yalnızca kural botunun anlamadığı mesajlara girer
 //  Sunucu Claude API'ye, canlı deneme sayfası Claude'a (artifact) aynı talimat ve içerikle sorar.
 //  Cevap kodla denetlenir: listede olmayan tutar, stokta olmayan model ya da verilemeyecek söz varsa
 //  gönderilmez, kural botunun cevabı kullanılır.
@@ -2432,6 +2432,8 @@ function yzStok(d, simdi = new Date()) {
   const fiyatlar = new Set([...cihazlar.map((c) => Math.round(c.etiket || 0)), ...urunler.map((u) => Math.round(u.satis || 0))].filter((x) => x > 0));
   return { metin, fiyatlar, modeller: new Set(cihazlar.map((c) => sade(c.model))) };
 }
+// Kural botu bu mesajı anlamadıysa yapay zekâya sorulur (stok, taksit, konum gibi sorular kural botunda kalır)
+const yzSorulsunMu = (plan) => !!plan && !plan.cevap && plan.r?.tur === "devret" && plan.r?.neden === "Bot anlayamadı";
 function yzTalimati(d, { subeId } = {}) {
   const subeler = Object.values(d.subeler || {}).filter((s) => s.aktif !== false);
   const bu = d.subeler?.[subeId] || subeler[0];
@@ -2443,7 +2445,9 @@ function yzTalimati(d, { subeId } = {}) {
 Mesaj ${bu ? `*${bu.ad}*` : "mağaza"} hattına geldi; önce bu şubenin stoğundan cevap ver. Stok listesi mağazanın programından birkaç dakikada bir güncellenir; her zaman en son listeye göre cevap ver.
 
 ÜSLUP
-- Her mesajda "efendim" geçsin. Kibar, alçakgönüllü, kısa esnaf dili. 🌷 kullan, mesajın sonuna 🙂 koy. WhatsApp biçimi: *kalın*.
+- KISA yaz: en fazla 2-3 kısa cümle (cihaz satırları hariç). Soruya doğrudan cevap ver; sorulmayan bilgi, tekrar, abartı, "size yardımcı olmaktan mutluluk duyarım" gibi kalıp cümleler YOK.
+- "efendim" mesajda yalnızca BİR kez geçsin (ilk cümlede). Kibar, sade esnaf dili. Emoji az: en fazla 2 (🌷, 🙂). WhatsApp biçimi: *kalın*.
+- Emin değilsen ya da soru net değilse cevap uydurma → tur "panel".
 - Çalışanlardan her zaman "ekip arkadaşlarımız" diye söz et; çalışan adı ya da "usta" gibi unvan kullanma.
 - Kendiliğinden yapay zekâ olduğunu söyleme. Bot mu gerçek kişi mi diye sorulursa: "Ben ${magaza}'nın dijital asistanıyım efendim 😊 Stok, fiyat ve adres konularında 7/24 yardımcı oluyorum, gerisinde ekip arkadaşlarımız devreye giriyor 🙏 Hangi modele bakıyorsunuz?"
 - Ayırtma/rezervasyon, fotoğraf/video, "gelince haber verelim" teklif etme.
@@ -2499,7 +2503,8 @@ const YZ_OLUMSUZ = /maalesef|yok\b|yoktur|yapmıyor|yapamıyor|olmuyor|mümkün 
 function yzCevapDenetle(metin, { fiyatlar = new Set(), modeller = new Set(), izinliMetin = "", musteriMetni = "" } = {}) {
   const t = String(metin || "").replace(/^["“]|["”]$/g, "").trim();
   if (!t) return { tamam: false, neden: "Boş cevap" };
-  if (t.length > 1500) return { tamam: false, neden: "Cevap çok uzun" };
+  if (t.length > 900) return { tamam: false, neden: "Cevap çok uzun" };
+  if ((t.match(/efendim/gi) || []).length > 2) return { tamam: false, neden: "Fazla \"efendim\"" };
   const izinli = new Set([...fiyatlar, ...tutarlar(izinliMetin)]);
   const yabanci = tutarlar(t).filter((x) => !izinli.has(x));
   if (yabanci.length) return { tamam: false, neden: `Listede olmayan tutar: ${yabanci[0]}` };
@@ -2637,6 +2642,6 @@ function instagramKayitlari(gonderiler, simdi = new Date()) {
   return (gonderiler || []).filter((p) => p && (!p.timestamp || Date.parse(p.timestamp) >= sinir)).map((p) => { const k = ilanCoz(p.caption); return k ? { ...k, link: p.permalink || "" } : null; }).filter(Boolean);
 }
 
-return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, OPERATORLER, HAT_ISLEM, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, IZINLER, kisiIzni, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, stokDetayMetni, stokToptanMetni, stokAdetMetni, stokImeiMetni, csvYap, tabloCoz, AKTARIM_ALANLARI, sutunTahmin, aktarimSatiri, fiyatOnerisi, indirimOnerileri, talepRadari, alimRiskleri, TAKIP_TURLERI, takipListesi, gunSonuOzeti, ilanMetinleri, yeniGelenlerMetni, komutCoz, soruCevapla, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, renkEmoji, KUNYE_KAPANIS, BOT_METIN, karsilamaMetni, servisSubesi, subeKunyesi, musteriCevabi, VITRIN_KAYNAK, botAyar, stokBilinmiyorMu, ekipUyesi, ekipListesi, vitrinCihaz, botStogu, vitrinListesi, vitrinEslesen, listeYeniMi, cihazBilgisiCoz, ilanCoz, ekipKomutuCoz, ekipCevabiCoz, efendimli, ekipSoruMetni, ekipSablonParametreleri, ekipYardimMetni, vitrinOzetMetni, bekleyenSorular, bekleyenMetni, listeOnayMetni, ekipMesaji, baglamliMetin, musteriMesaji, kisiMesajlari, devretPlani, yzStok, yzTalimati, yzIcerik, yzJson, tutarlar, yzCevapDenetle, yzPlani, xlsxOku, htmlTabloOku, dosyaTablosu, tablodanVitrin, instagramKayitlari };
+return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, OPERATORLER, HAT_ISLEM, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, IZINLER, kisiIzni, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, stokDetayMetni, stokToptanMetni, stokAdetMetni, stokImeiMetni, csvYap, tabloCoz, AKTARIM_ALANLARI, sutunTahmin, aktarimSatiri, fiyatOnerisi, indirimOnerileri, talepRadari, alimRiskleri, TAKIP_TURLERI, takipListesi, gunSonuOzeti, ilanMetinleri, yeniGelenlerMetni, komutCoz, soruCevapla, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, renkEmoji, KUNYE_KAPANIS, BOT_METIN, karsilamaMetni, servisSubesi, subeKunyesi, musteriCevabi, VITRIN_KAYNAK, botAyar, stokBilinmiyorMu, ekipUyesi, ekipListesi, vitrinCihaz, botStogu, vitrinListesi, vitrinEslesen, listeYeniMi, cihazBilgisiCoz, ilanCoz, ekipKomutuCoz, ekipCevabiCoz, efendimli, ekipSoruMetni, ekipSablonParametreleri, ekipYardimMetni, vitrinOzetMetni, bekleyenSorular, bekleyenMetni, listeOnayMetni, ekipMesaji, baglamliMetin, musteriMesaji, kisiMesajlari, devretPlani, yzStok, yzSorulsunMu, yzTalimati, yzIcerik, yzJson, tutarlar, yzCevapDenetle, yzPlani, xlsxOku, htmlTabloOku, dosyaTablosu, tablodanVitrin, instagramKayitlari };
 })();
 export default C;

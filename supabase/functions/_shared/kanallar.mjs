@@ -89,14 +89,14 @@ export async function mesajIsle(m, { ekipIletebilir = false, sessiz = false } = 
   try { plan = C.musteriMesaji(d, { ...m, subeId }, new Date()); }
   catch (e) { console.error("Bot cevabı üretilemedi:", e); plan = { r: { tur: "devret", neden: "Bot hatası", metin: "", cihazlar: [] }, cevap: "", bekletme: "", ekibe: null, neden: "Bot hatası", kisiler: [] }; }
   const kural = plan; // talep radarı stokta var mıydı bilgisini kural botundan alır
-  // Her müşteri mesajı önce yapay zekâya sorulur (güncel stok + dükkân kuralları); kural botu yedektir.
-  // Cevap kodla denetlenir: listede olmayan tutar/model ya da verilemeyecek söz varsa kural botunun cevabı kullanılır.
-  if (!sessiz && !m.metinDisi && yzHazir() && C.botAyar(d).yzCevap !== false) {
+  // Kural botu önce cevaplar; anlamadığı mesajı yapay zekâ (güncel stok + dükkân kuralları) dener.
+  // Cevap kodla denetlenir: listede olmayan tutar/model, verilemeyecek söz ya da fazla uzunluk varsa gönderilmez, mesaj ekibe kalır.
+  if (!sessiz && !m.metinDisi && C.yzSorulsunMu(plan) && yzHazir() && C.botAyar(d).yzCevap !== false) {
     try {
       const x = await musteriCevabiYaz(d, { ...m, subeId }, new Date());
       const { plan: yzPlan, red } = C.yzPlani(d, { ...m, subeId }, x, new Date());
       if (yzPlan) plan = yzPlan;
-      else { console.error("Yapay zekâ cevabı kullanılmadı, kural botu cevaplıyor:", red); plan = { ...plan, neden: plan.neden ? `${plan.neden} · yapay zekâ: ${red}` : plan.neden, yzRed: red }; }
+      else { console.error("Yapay zekâ cevabı kullanılmadı, mesaj ekibe kalıyor:", red); plan = { ...plan, neden: plan.neden ? `${plan.neden} · yapay zekâ: ${red}` : plan.neden, yzRed: red }; }
     } catch (e) { console.error("Yapay zekâya ulaşılamadı, kural botu cevaplıyor:", e.message); }
   }
   // Personel sohbeti telefondan sürdürüyor: bot cevap önermez, ekibe sormaz

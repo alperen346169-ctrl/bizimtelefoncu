@@ -112,7 +112,7 @@ button,input,textarea{font:inherit;color:inherit}
 <body>
 <header class="bas">
   <div><h1>📱 Mesaj Asistanı · canlı deneme</h1>
-    <p>Müşterinin sorusunu yapay zekâ cevaplar. Yapay zekâ stoğu dükkânın kendi programından (WinGSM) birkaç dakikada bir kendisi okur; listede olmayanı uydurmaz, emin olmadığını ekibe sorar. Soldaki müşteri, sağdaki dükkân ekibi.</p></div>
+    <p>Bot stoğu dükkânın kendi programından (WinGSM) birkaç dakikada bir okur ve müşteriye anında cevap verir; anlamadığı serbest soruları yapay zekâ kısa bir cevapla karşılar. Listede olmayanı uydurmaz, emin olmadığını ekibe sorar. Soldaki müşteri, sağdaki dükkân ekibi.</p></div>
   <label class="dukkan">Dükkân adı <input id="dukkanAdi" value="Örnek Telefoncu" maxlength="40"></label>
 </header>
 <div class="kontrol">
@@ -145,7 +145,7 @@ button,input,textarea{font:inherit;color:inherit}
     <section class="kart"><h2>Botun bildiği stok <span id="stokSay" class="adim-yazi"></span></h2><div class="stok" id="stok"></div></section>
     <section class="kart"><h2>Neden işe yarar?</h2><ul class="artilar">
       <li>Dükkân WinGSM'i kullanmaya devam eder; ekip hiçbir şey girmez. Yapay zekâ stoğu programdan kendisi okur, satılan cihazı bir sonraki okumada bilir.</li>
-      <li>Müşterinin her sorusunu yapay zekâ cevaplar: “30 bine ne önerirsiniz”, “kamerası iyi olan hangisi” gibi serbest soruları da.</li>
+      <li>Stok, fiyat, taksit, konum gibi sorular hazır kurallarla anında ve tutarlı cevaplanır; “30 bine ne önerirsiniz” gibi serbest soruları yapay zekâ karşılar.</li>
       <li>Yapay zekânın cevabı gönderilmeden kontrol edilir: listede olmayan fiyat, olmayan cihaz ya da indirim/ayırtma sözü varsa gitmez.</li>
       <li>Şikâyet ve iade gibi konuları ekibe iletir; ekibin 5 kelimelik cevabını düzgün mesaja çevirir.</li></ul></section>
   </div>
@@ -163,7 +163,7 @@ button,input,textarea{font:inherit;color:inherit}
     </div>
   </section>
 </main>
-<p class="alt-not">Bu sayfa gerçek bot çekirdeğiyle çalışır; müşteri soruları Claude'a sorulur (sayfa Claude dışında açıldıysa kural botu cevaplar). WinGSM okuması bu denemede örnek listeyle gösterilir. Veriler yalnızca bu tarayıcıda tutulur ve sayfa yenilenince silinir. Excel/CSV gerçekten okunur.</p>
+<p class="alt-not">Bu sayfa gerçek bot çekirdeğiyle çalışır; kural botunun anlamadığı sorular Claude'a sorulur (sayfa Claude dışında açıldıysa ekibe gider). WinGSM okuması bu denemede örnek listeyle gösterilir. Veriler yalnızca bu tarayıcıda tutulur ve sayfa yenilenince silinir. Excel/CSV gerçekten okunur.</p>
 <script type="module">
 const C = (() => {
 // =====================================================================
@@ -2565,7 +2565,7 @@ function devretPlani(d, m, r, simdi = new Date()) {
 }
 
 // =====================================================================
-//  Yapay zekâ cevabı (her müşteri mesajı önce yapay zekâya sorulur; kural botu yedektir)
+//  Yapay zekâ cevabı: kural botu önce cevaplar; yapay zekâ yalnızca kural botunun anlamadığı mesajlara girer
 //  Sunucu Claude API'ye, canlı deneme sayfası Claude'a (artifact) aynı talimat ve içerikle sorar.
 //  Cevap kodla denetlenir: listede olmayan tutar, stokta olmayan model ya da verilemeyecek söz varsa
 //  gönderilmez, kural botunun cevabı kullanılır.
@@ -2598,6 +2598,8 @@ function yzStok(d, simdi = new Date()) {
   const fiyatlar = new Set([...cihazlar.map((c) => Math.round(c.etiket || 0)), ...urunler.map((u) => Math.round(u.satis || 0))].filter((x) => x > 0));
   return { metin, fiyatlar, modeller: new Set(cihazlar.map((c) => sade(c.model))) };
 }
+// Kural botu bu mesajı anlamadıysa yapay zekâya sorulur (stok, taksit, konum gibi sorular kural botunda kalır)
+const yzSorulsunMu = (plan) => !!plan && !plan.cevap && plan.r?.tur === "devret" && plan.r?.neden === "Bot anlayamadı";
 function yzTalimati(d, { subeId } = {}) {
   const subeler = Object.values(d.subeler || {}).filter((s) => s.aktif !== false);
   const bu = d.subeler?.[subeId] || subeler[0];
@@ -2609,7 +2611,9 @@ function yzTalimati(d, { subeId } = {}) {
 Mesaj ${bu ? `*${bu.ad}*` : "mağaza"} hattına geldi; önce bu şubenin stoğundan cevap ver. Stok listesi mağazanın programından birkaç dakikada bir güncellenir; her zaman en son listeye göre cevap ver.
 
 ÜSLUP
-- Her mesajda "efendim" geçsin. Kibar, alçakgönüllü, kısa esnaf dili. 🌷 kullan, mesajın sonuna 🙂 koy. WhatsApp biçimi: *kalın*.
+- KISA yaz: en fazla 2-3 kısa cümle (cihaz satırları hariç). Soruya doğrudan cevap ver; sorulmayan bilgi, tekrar, abartı, "size yardımcı olmaktan mutluluk duyarım" gibi kalıp cümleler YOK.
+- "efendim" mesajda yalnızca BİR kez geçsin (ilk cümlede). Kibar, sade esnaf dili. Emoji az: en fazla 2 (🌷, 🙂). WhatsApp biçimi: *kalın*.
+- Emin değilsen ya da soru net değilse cevap uydurma → tur "panel".
 - Çalışanlardan her zaman "ekip arkadaşlarımız" diye söz et; çalışan adı ya da "usta" gibi unvan kullanma.
 - Kendiliğinden yapay zekâ olduğunu söyleme. Bot mu gerçek kişi mi diye sorulursa: "Ben ${magaza}'nın dijital asistanıyım efendim 😊 Stok, fiyat ve adres konularında 7/24 yardımcı oluyorum, gerisinde ekip arkadaşlarımız devreye giriyor 🙏 Hangi modele bakıyorsunuz?"
 - Ayırtma/rezervasyon, fotoğraf/video, "gelince haber verelim" teklif etme.
@@ -2665,7 +2669,8 @@ const YZ_OLUMSUZ = /maalesef|yok\b|yoktur|yapmıyor|yapamıyor|olmuyor|mümkün 
 function yzCevapDenetle(metin, { fiyatlar = new Set(), modeller = new Set(), izinliMetin = "", musteriMetni = "" } = {}) {
   const t = String(metin || "").replace(/^["“]|["”]$/g, "").trim();
   if (!t) return { tamam: false, neden: "Boş cevap" };
-  if (t.length > 1500) return { tamam: false, neden: "Cevap çok uzun" };
+  if (t.length > 900) return { tamam: false, neden: "Cevap çok uzun" };
+  if ((t.match(/efendim/gi) || []).length > 2) return { tamam: false, neden: "Fazla \"efendim\"" };
   const izinli = new Set([...fiyatlar, ...tutarlar(izinliMetin)]);
   const yabanci = tutarlar(t).filter((x) => !izinli.has(x));
   if (yabanci.length) return { tamam: false, neden: `Listede olmayan tutar: ${yabanci[0]}` };
@@ -2803,12 +2808,12 @@ function instagramKayitlari(gonderiler, simdi = new Date()) {
   return (gonderiler || []).filter((p) => p && (!p.timestamp || Date.parse(p.timestamp) >= sinir)).map((p) => { const k = ilanCoz(p.caption); return k ? { ...k, link: p.permalink || "" } : null; }).filter(Boolean);
 }
 
-return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, OPERATORLER, HAT_ISLEM, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, IZINLER, kisiIzni, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, stokDetayMetni, stokToptanMetni, stokAdetMetni, stokImeiMetni, csvYap, tabloCoz, AKTARIM_ALANLARI, sutunTahmin, aktarimSatiri, fiyatOnerisi, indirimOnerileri, talepRadari, alimRiskleri, TAKIP_TURLERI, takipListesi, gunSonuOzeti, ilanMetinleri, yeniGelenlerMetni, komutCoz, soruCevapla, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, renkEmoji, KUNYE_KAPANIS, BOT_METIN, karsilamaMetni, servisSubesi, subeKunyesi, musteriCevabi, VITRIN_KAYNAK, botAyar, stokBilinmiyorMu, ekipUyesi, ekipListesi, vitrinCihaz, botStogu, vitrinListesi, vitrinEslesen, listeYeniMi, cihazBilgisiCoz, ilanCoz, ekipKomutuCoz, ekipCevabiCoz, efendimli, ekipSoruMetni, ekipSablonParametreleri, ekipYardimMetni, vitrinOzetMetni, bekleyenSorular, bekleyenMetni, listeOnayMetni, ekipMesaji, baglamliMetin, musteriMesaji, kisiMesajlari, devretPlani, yzStok, yzTalimati, yzIcerik, yzJson, tutarlar, yzCevapDenetle, yzPlani, xlsxOku, htmlTabloOku, dosyaTablosu, tablodanVitrin, instagramKayitlari };
+return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, OPERATORLER, HAT_ISLEM, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, IZINLER, kisiIzni, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, stokDetayMetni, stokToptanMetni, stokAdetMetni, stokImeiMetni, csvYap, tabloCoz, AKTARIM_ALANLARI, sutunTahmin, aktarimSatiri, fiyatOnerisi, indirimOnerileri, talepRadari, alimRiskleri, TAKIP_TURLERI, takipListesi, gunSonuOzeti, ilanMetinleri, yeniGelenlerMetni, komutCoz, soruCevapla, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, renkEmoji, KUNYE_KAPANIS, BOT_METIN, karsilamaMetni, servisSubesi, subeKunyesi, musteriCevabi, VITRIN_KAYNAK, botAyar, stokBilinmiyorMu, ekipUyesi, ekipListesi, vitrinCihaz, botStogu, vitrinListesi, vitrinEslesen, listeYeniMi, cihazBilgisiCoz, ilanCoz, ekipKomutuCoz, ekipCevabiCoz, efendimli, ekipSoruMetni, ekipSablonParametreleri, ekipYardimMetni, vitrinOzetMetni, bekleyenSorular, bekleyenMetni, listeOnayMetni, ekipMesaji, baglamliMetin, musteriMesaji, kisiMesajlari, devretPlani, yzStok, yzSorulsunMu, yzTalimati, yzIcerik, yzJson, tutarlar, yzCevapDenetle, yzPlani, xlsxOku, htmlTabloOku, dosyaTablosu, tablodanVitrin, instagramKayitlari };
 })();
 // =====================================================================
 //  Mesaj asistanı · canlı deneme: müşteri ve dükkân ekibi telefonları.
-//  Gerçek bot çekirdeğiyle tarayıcıda çalışır. Müşteri sorusu Claude'a sorulur (artifact "sample" yetkisi;
-//  canlı sunucuyla aynı talimat ve denetim: C.yzTalimati, C.yzIcerik, C.yzPlani); Claude yoksa kural botu cevaplar.
+//  Gerçek bot çekirdeğiyle tarayıcıda çalışır. Kural botu önce cevaplar; anlamadığı mesajı Claude'a sorar
+//  (artifact "sample" yetkisi; canlı sunucuyla aynı talimat ve denetim: C.yzTalimati, C.yzIcerik, C.yzPlani).
 // =====================================================================
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -2861,8 +2866,8 @@ async function musteriYaz(metin, kimAd = S.aktif) {
   balonEkle(kimAd, { yon: "giden", metin });
   const m = { kanal: "whatsapp", telefon: kim.tel, ad: kim.ad, metin, subeId: SUBE };
   let p = C.musteriMesaji(S.d, m), kaynak = "kural", red = "";
-  // Her soru önce yapay zekâya: güncel stok (WinGSM'den okunan) + son yazışma + dükkân kuralları
-  if (S.yz && !S.yzKapali) {
+  // Kural botu anlamadıysa yapay zekâya: güncel stok (WinGSM'den okunan) + son yazışma + dükkân kuralları
+  if (S.yz && !S.yzKapali && C.yzSorulsunMu(p)) {
     const yazan = yaziyorBasla(kimAd);
     try {
       const cevap = await S.yz(`${C.yzTalimati(S.d, { subeId: SUBE })}\n\n${C.yzIcerik(S.d, m)}`, { modelTier: "quick", cache: false });
@@ -2880,7 +2885,7 @@ async function musteriYaz(metin, kimAd = S.aktif) {
   if (p.cevap) {
     balonEkle(kimAd, { yon: "gelen", metin: p.cevap });
     olay("mesaj.cevap", { id: o.id, metin: p.cevap, yontem: "api" });
-    return aciklama(`✅ <b>${kimAd}</b>: ${kim2} cevapladı${kaynak === "yz" ? " (WinGSM'den okunan güncel stokla; cevap gönderilmeden kontrol edildi)" : ""}, ekibe hiç sorulmadı.${redNot}`);
+    return aciklama(`✅ <b>${kimAd}</b>: ${kim2} cevapladı${kaynak === "yz" ? " (kural botu anlamadı; güncel stokla yazdı, gönderilmeden kontrol edildi)" : " (WinGSM'den okunan stoktan)"}, ekibe hiç sorulmadı.${redNot}`);
   }
   if (p.bekletme) balonEkle(kimAd, { yon: "gelen", metin: p.bekletme });
   if (p.ekibe) {
@@ -2955,7 +2960,7 @@ function wingsmOku(goster = true) {
   if (goster) {
     const yeni = new Set(kayitlar.map((k) => k.model));
     const giden = [...eski].filter((x) => !yeni.has(x)), gelen = [...yeni].filter((x) => !eski.has(x));
-    aciklama(`🔄 <b>WinGSM okundu</b>: ${S.wingsm.adet} cihaz${giden.length ? ` · satılan: ${esc(giden.join(", "))}` : ""}${gelen.length ? ` · yeni gelen: ${esc(gelen.join(", "))}` : ""}. Yapay zekâ bir sonraki soruda bu listeyle cevap verir; ekip hiçbir şey yapmadı.`);
+    aciklama(`🔄 <b>WinGSM okundu</b>: ${S.wingsm.adet} cihaz${giden.length ? ` · satılan: ${esc(giden.join(", "))}` : ""}${gelen.length ? ` · yeni gelen: ${esc(gelen.join(", "))}` : ""}. Bot bir sonraki soruda bu listeyle cevap verir; ekip hiçbir şey yapmadı.`);
   }
   ciz();
 }
@@ -2994,11 +2999,11 @@ async function ekipDosya(dosya) {
 
 // ---------- adım adım senaryo ----------
 const SENARYO = [
-  { kim: "Ahmet", metin: "Merhaba", baslik: "1 · Müşteri yazar, yapay zekâ karşılar", not: "Her müşteri mesajı yapay zekâya gider. Yapay zekâ dükkânın kurallarına göre (efendim, 🌷, kendini Selin diye tanıtır) cevap yazar." },
-  { kim: "Ahmet", metin: "13 pro 256 var mı fiyatı ne", baslik: "2 · Stoğu WinGSM'den bilir", not: "Yapay zekâ cevabı, dükkânın programından (WinGSM) okunan güncel listeye bakarak verir. Ekip hiçbir şey girmedi." },
-  { kim: "Zeynep", metin: "Kızıma doğum günü hediyesi bakıyorum, 30 bin civarı ne önerirsiniz?", baslik: "3 · Serbest soruları da anlar", not: "Kural botunun anlayamayacağı sorular: yapay zekâ listedeki uygun cihazları önerir. Listede olmayan fiyat yazarsa cevap gönderilmez." },
+  { kim: "Ahmet", metin: "Merhaba", baslik: "1 · Müşteri yazar, bot karşılar", not: "Bot dükkânın kurallarına göre karşılar (kendini Selin diye tanıtır)." },
+  { kim: "Ahmet", metin: "13 pro 256 var mı fiyatı ne", baslik: "2 · Stoğu WinGSM'den bilir", not: "Bot cevabı, dükkânın programından (WinGSM) okunan güncel listeye bakarak verir. Ekip hiçbir şey girmedi." },
+  { kim: "Zeynep", metin: "Kızıma doğum günü hediyesi bakıyorum, 30 bin civarı ne önerirsiniz?", baslik: "3 · Anlamadığını yapay zekâ cevaplar", not: "Kural botunun anlayamadığı serbest soruları yapay zekâ kısa bir cevapla karşılar. Listede olmayan fiyat yazarsa cevap gönderilmez, mesaj ekibe gider." },
   { wingsm: true, baslik: "4 · Stok kendiliğinden güncellenir", not: "Gerçek sistemde okuyucu birkaç dakikada bir WinGSM'e girip listeyi okur. Bu okumada 13 Pro satılmış, 16 Pro Max gelmiş." },
-  { kim: "Ahmet", metin: "13 pro hâlâ duruyor mu, gelip alacağım", baslik: "5 · Satılanı bir sonraki soruda bilir", not: "Yapay zekâ her mesajda en son listeye bakar: satılan cihazı “var” demez, alternatif önerir." },
+  { kim: "Ahmet", metin: "13 pro 256 hâlâ var mı", baslik: "5 · Satılanı bir sonraki soruda bilir", not: "Bot her mesajda en son listeye bakar: satılan cihazı “var” demez, alternatif önerir." },
   { kim: "Zeynep", metin: "taksit yapıyor musunuz, kargo var mı?", baslik: "6 · Dükkân kuralları", not: "Taksit, kargo, garanti, konum gibi sorular dükkânın kurallarına göre cevaplanır." },
   { kim: "Ahmet", metin: "son fiyat ne olur", baslik: "7 · Pazarlıkta indirim sözü vermez", not: "Fiyatların güncel piyasa fiyatı olduğunu nazikçe söyler, mağazaya davet eder; indirim sözü vermez." },
   { kim: "Zeynep", metin: "Geçen ay aldığım telefon şarj olmuyor, iade edebilir miyim?", baslik: "8 · Şikâyet ekibe gider", not: "Şikâyet, iade, arıza gibi konularda kendi kafasına göre cevap vermez: müşteriye teşekkür eder, ekibe iletir." },
@@ -3045,7 +3050,7 @@ function ciz() {
   const l = C.vitrinListesi(S.d);
   const varlar = l.filter((x) => x.var !== false);
   $("#stokSay").textContent = varlar.length ? `· ${varlar.reduce((a, x) => a + (x.adet || 1), 0)} cihaz` : "";
-  $("#yzDurum").textContent = S.yz && !S.yzKapali ? "🤖 Yapay zekâ açık" : `⚙️ Kural botu${S.yzKapali ? " · " + S.yzKapali : ""}`;
+  $("#yzDurum").textContent = S.yz && !S.yzKapali ? "⚙️ Kural botu + 🤖 yapay zekâ (anlamadıklarında)" : `⚙️ Kural botu${S.yzKapali ? " · " + S.yzKapali : ""}`;
   $("#yzDurum").classList.toggle("acik", !!(S.yz && !S.yzKapali));
   $("#wingsmDurum").textContent = S.wingsm ? `🔄 WinGSM · son okuma ${S.wingsm.t} · ${S.wingsm.adet} cihaz` : "";
   $("#wingsmOku").disabled = S.mesgul;

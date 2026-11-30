@@ -184,25 +184,23 @@ test("yapay zekâ: kural botunun anlamadığını cevaplar; denetimden geçmeyen
   delete process.env.ANTHROPIC_API_KEY;
 });
 
-test("yapay zekâ önce: stok sorusunu da yapay zekâ cevaplar; bilmediğini ekibe, şikâyeti panele bırakır", async () => {
+test("kural botu önce: stok sorusuna yapay zekâ girmez; anlamadığını yapay zekâ dener, kötü cevap gitmez", async () => {
   process.env.ANTHROPIC_API_KEY = "test-yz";
-  yz.cevap = JSON.stringify({ tur: "cevap", metin: "Evet efendim 🌷 📱 iPhone 13 Pro 🔵 Mavi · 128 GB — *32.500 ₺* mevcut 🙂" });
-  await yazi("905550000020", "13 pro 128 var mı");
-  assert.equal(son("905550000020").text, "Evet efendim 🌷 📱 iPhone 13 Pro 🔵 Mavi · 128 GB — *32.500 ₺* mevcut 🙂");
-  assert.match(yz.istekler.at(-1).messages[0].content[0].text, /MÜŞTERİNİN YENİ MESAJI: "13 pro 128 var mı"/);
-  // Bilmediği cihaz: "bakıp dönüyorum" + ekibe soru
-  yz.cevap = JSON.stringify({ tur: "stok", neden: "Listede yok", model: "iPhone 12 mini 64 GB" });
-  await yazi("905550000021", "12 mini 64 lük var mı acaba");
-  assert.match(son("905550000021").text, /kontrol edip size dönüyorum/);
-  assert.match(son(EKIP).text, /iPhone 12 mini/);
-  // Yapay zekâ emin değil: panele + ekibe, müşteriye teşekkür
-  yz.cevap = JSON.stringify({ tur: "panel", neden: "Şikâyet" });
-  await yazi("905550000022", "telefonda bir tuhaflık var");
-  assert.match(son("905550000022").text, /Anlayışınız için/);
-  // Yapay zekâ yanlış fiyat yazarsa kural botunun cevabı gider
+  const once = yz.istekler.length;
   yz.cevap = JSON.stringify({ tur: "cevap", metin: "Efendim 13 Pro 128 GB 29.999 ₺ 🙂" });
-  await yazi("905550000023", "13 pro 128 var mı");
-  assert.match(son("905550000023").text, /32\.500/); assert.doesNotMatch(son("905550000023").text, /29\.999/);
+  await yazi("905550000020", "13 pro 128 var mı");
+  assert.match(son("905550000020").text, /32\.500/); assert.equal(yz.istekler.length, once, "kural botunun bildiği soruda yapay zekâya gidilmez");
+  // Anlamadığı soru, yapay zekâ "stok" der: bakıp dönüyorum + ekibe soru
+  yz.cevap = JSON.stringify({ tur: "stok", neden: "Listede yok", model: "iPhone 12 mini 64 GB" });
+  await yazi("905550000021", "kızım için küçük ekranlı bir telefon arıyorum");
+  assert.equal(yz.istekler.length, once + 1);
+  assert.match(son("905550000021").text, /kontrol edip size dönüyorum/);
+  // Fazla "efendim"li cevap gönderilmez, ekibe kalır
+  yz.cevap = JSON.stringify({ tur: "cevap", metin: "Efendim merhaba efendim, size efendim yardımcı olalım 🙂" });
+  await yazi("905550000022", "bana bir tavsiye verir misiniz acaba");
+  assert.match(son("905550000022").text, /Anlayışınız için/);
+  await guncel();
+  assert.match(durum.mesajlar.at(-1).neden, /Fazla "efendim"/);
   delete process.env.ANTHROPIC_API_KEY;
 });
 

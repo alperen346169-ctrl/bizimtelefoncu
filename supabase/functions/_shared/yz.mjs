@@ -112,7 +112,7 @@ Sadece müşteriye gidecek metni döndür.`;
   return String(t || "").replace(/^["“]|["”]$/g, "").trim();
 }
 
-// ---------------- Müşteri sohbeti: her müşteri mesajı önce yapay zekâya ----------------
+// ---------------- Müşteri sohbeti: kural botunun anlamadığı mesajlar ----------------
 // Talimat, içerik (güncel stok + son yazışma) ve denetim çekirdekte (C.yzTalimati, C.yzIcerik, C.yzPlani):
 // canlı deneme sayfası da aynılarını kullanır. Model: YZ_SOHBET_MODEL (varsayılan Claude Haiku 5.5).
 export async function musteriCevabiYaz(d, m, simdi = new Date()) {
