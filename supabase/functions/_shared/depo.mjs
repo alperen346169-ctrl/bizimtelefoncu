@@ -178,6 +178,25 @@ export async function ilkKezMi(anahtar) {
   return !(r && r.modified === false);
 }
 
+// ---------------- WhatsApp sohbet durumu (Evolution) ----------------
+// Personel dükkânın telefonundan bir müşteriye yazınca bot o sohbette bir süre susar.
+const anahtarTemiz = (k) => String(k).replace(/[^0-9a-zA-Z@._:-]/g, "").slice(0, 200);
+export async function sohbetSustur(kisi, dakika) {
+  await depo("sohbet").setJSON(`sessiz/${anahtarTemiz(kisi)}`, { bitis: Date.now() + dakika * 60e3 });
+}
+export async function sohbetSessizMi(kisi) {
+  const x = await depo("sohbet").get(`sessiz/${anahtarTemiz(kisi)}`, { type: "json" }).catch(() => null);
+  return !!(x && x.bitis > Date.now());
+}
+// Botun kendi gönderdiği mesajlar: telefondan gelen "benden giden" bildirimleri personelinkinden ayırmak için
+export async function gidenKaydet(anahtar) {
+  await depo("sohbet").setJSON(`giden/${anahtarTemiz(anahtar)}`, { t: Date.now() });
+}
+export async function gidenMi(anahtar, dakika = 15) {
+  const x = await depo("sohbet").get(`giden/${anahtarTemiz(anahtar)}`, { type: "json" }).catch(() => null);
+  return !!(x && Date.now() - x.t < dakika * 60e3);
+}
+
 // ---------------- Gece yedeği ----------------
 export async function geceYedegi() {
   onbellek = null;

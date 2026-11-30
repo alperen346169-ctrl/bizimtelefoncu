@@ -2,21 +2,24 @@
 // Görüntüler yalnızca o istek için gönderilir; hiçbir fotoğraf saklanmaz.
 import C from "./cekirdek.mjs";
 import { env } from "./ortam.mjs";
+import { yzTalimati, oncekiMesajlar } from "./kurallar.mjs";
 
 export const yzHazir = () => !!env("ANTHROPIC_API_KEY");
-const sayac = { gun: "", n: 0 }; // örnek başına kaba günlük sınır
-function sinirKontrol() {
+const sayaclar = {}; // örnek başına kaba günlük sınır (panel işleri ve müşteri sohbeti ayrı)
+function sinirKontrol(tur = "panel") {
   const gun = C.gunAnahtari(new Date().toISOString());
-  if (sayac.gun !== gun) { sayac.gun = gun; sayac.n = 0; }
-  if (++sayac.n > Number(env("YZ_GUNLUK_SINIR") || 400)) throw new C.IslemHatasi("Günlük yapay zekâ kullanım sınırı doldu.");
+  const s = (sayaclar[tur] ||= { gun: "", n: 0 });
+  if (s.gun !== gun) { s.gun = gun; s.n = 0; }
+  const sinir = tur === "sohbet" ? Number(env("YZ_SOHBET_GUNLUK_SINIR") || 1500) : Number(env("YZ_GUNLUK_SINIR") || 400);
+  if (++s.n > sinir) throw new C.IslemHatasi("Günlük yapay zekâ kullanım sınırı doldu.");
 }
-export async function yzCagir({ sistem, icerik, maxTokens = 1200 }) {
+export async function yzCagir({ sistem, icerik, maxTokens = 1200, model = "", sinir = "panel" }) {
   if (!yzHazir()) throw new C.IslemHatasi("Yapay zekâ bağlı değil (ANTHROPIC_API_KEY tanımlı değil).");
-  sinirKontrol();
+  sinirKontrol(sinir);
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ model: env("YZ_MODEL") || "claude-sonnet-5-5", max_tokens: maxTokens, system: sistem, messages: [{ role: "user", content: icerik }] }),
+    body: JSON.stringify({ model: model || env("YZ_MODEL") || "claude-sonnet-5-5", max_tokens: maxTokens, system: sistem, messages: [{ role: "user", content: icerik }] }),
   });
   if (!r.ok) throw new Error(`Yapay zekâ hatası ${r.status}: ${(await r.text()).slice(0, 200)}`);
   const j = await r.json();
@@ -108,4 +111,83 @@ Notta geçen fiyat, model, pil, saat gibi bilgileri DEĞİŞTİRME; notta olmaya
 Sadece müşteriye gidecek metni döndür.`;
   const t = await yzCagir({ sistem, icerik: [{ type: "text", text: `Müşterinin mesajı: "${String(m?.metin || "").slice(0, 500)}"\nÇalışanın notu: "${String(ham).slice(0, 500)}"` }], maxTokens: 300 });
   return String(t || "").replace(/^["“]|["”]$/g, "").trim();
+}
+
+// ---------------- Müşteri sohbeti: kural botunun anlamadığı mesajlar ----------------
+// Model: YZ_SOHBET_MODEL (varsayılan Claude Haiku 5.5, en ucuzu). Cevap gönderilmeden önce kodla denetlenir:
+// listede olmayan fiyat, stokta olmayan model ya da ayırtma/indirim/kargo sözü varsa gönderilmez, mesaj ekibe kalır.
+// Cihaz satırı: yalnızca bilinen bilgiler (alış fiyatı, IMEI, müşteri bilgisi yapay zekâya gitmez)
+function stokSatiri(c) {
+  const p = [c.hafiza];
+  if (C.DURUMLAR[c.durum]) p.push(C.DURUMLAR[c.durum].toLocaleLowerCase("tr"));
+  if (c.durum === "sifir") p.push(c.garanti === "apple" || c.vitrin ? "Apple garantili" : "garantili");
+  else {
+    if (c.kozmetik != null) p.push(C.kozmetikSoz(c.kozmetik));
+    if (c.pil != null) p.push(`pil %${c.pil}`);
+    if (Array.isArray(c.degisen) && c.degisen.length) p.push(`değişen: ${c.degisen.join(", ").toLocaleLowerCase("tr")}`);
+  }
+  if (c.kutu) p.push("kutulu");
+  if (c.kayit && c.kayit !== "tr" && C.KAYIT[c.kayit]) p.push(C.KAYIT[c.kayit].toLocaleLowerCase("tr"));
+  const ad = c.marka && c.marka !== "Apple" && !C.sade(c.model).startsWith(C.sade(c.marka)) ? `${c.marka} ${c.model}` : c.model;
+  return `${ad}${c.renk ? " " + c.renk : ""} · ${p.filter(Boolean).join(" · ")}${c.etiket ? ` — ${C.tl(c.etiket)}` : " — fiyat bilinmiyor"}`;
+}
+export function stokSatirlari(d, simdi = new Date()) {
+  const subeAd = (id) => d.subeler?.[id]?.ad || "";
+  const cihazlar = C.botStogu(d, simdi).sort((a, b) => (subeAd(a.subeId) || "").localeCompare(subeAd(b.subeId) || "", "tr") || a.model.localeCompare(b.model, "tr", { numeric: true }) || (a.etiket || 0) - (b.etiket || 0)).slice(0, 300);
+  const satirlar = cihazlar.map((c) => `${subeAd(c.subeId) || "Tüm şubeler"} | ${stokSatiri(c)}${(c.adet || 1) > 1 ? ` (${c.adet} adet)` : ""}`);
+  const urunler = Object.values(d.urunler || {}).filter((u) => u.aktif !== false && u.satis > 0 && C.urunToplamStok(u) > 0).slice(0, 60).map((u) => `Aksesuar | ${u.ad} — ${C.tl(u.satis)}`);
+  const fiyatlar = new Set([...cihazlar.map((c) => Math.round(c.etiket || 0)), ...Object.values(d.urunler || {}).map((u) => Math.round(u.satis || 0))].filter((x) => x > 0));
+  return { metin: [...satirlar, ...urunler].join("\n") || "(liste boş)", fiyatlar, modeller: new Set(cihazlar.map((c) => C.sade(c.model))) };
+}
+
+// Metindeki tutar gibi duran sayılar (32.500 · 32500 · 32,5 bin · 32 bin)
+export function tutarlar(metin) {
+  const t = String(metin).replace(/\b(\d+)\s*(gb|tb)\b/gi, " ").replace(/%\s*\d+/g, " ");
+  const sonuc = [];
+  for (const m of t.matchAll(/(\d+(?:[.,]\d+)?)\s*bin\b/gi)) sonuc.push(Math.round(Number(m[1].replace(",", ".")) * 1000));
+  for (const m of t.replace(/(\d+(?:[.,]\d+)?)\s*bin\b/gi, " ").matchAll(/\d{1,3}(?:[.,]\d{3})+(?:,\d{1,2})?|\d{4,}/g)) {
+    const ham = m[0].replace(/,\d{1,2}$/, "");
+    sonuc.push(Number(ham.replace(/[.,]/g, "")));
+  }
+  return sonuc.filter((x) => x >= 100);
+}
+
+// Sözü verilemeyecek şeyler: cümle olumsuz değilse yasak
+const RISKLI = /ayırt|ayırır|ayırab|ayırıyor|ayırdım|ayıralım|rezerv|kargo|indirim|son fiyat|pazarlık|kapora|gönderebil|göndeririz|eve getir|kurye|senet|elden taksit/i;
+const OLUMSUZ = /maalesef|yok\b|yoktur|yapmıyor|yapamıyor|olmuyor|mümkün değil|bulunmuyor|veremiyor|vermiyor|yalnızca|sadece|güncel piyasa/i;
+
+/** Yapay zekâ cevabını denetler. Dönen: { tamam, neden, metin } */
+export function yzCevapDenetle(metin, { fiyatlar = new Set(), modeller = new Set(), izinliMetin = "", musteriMetni = "" } = {}) {
+  let t = String(metin || "").replace(/^["“]|["”]$/g, "").trim();
+  if (!t) return { tamam: false, neden: "Boş cevap" };
+  if (t.length > 1500) return { tamam: false, neden: "Cevap çok uzun" };
+  const izinli = new Set([...fiyatlar, ...tutarlar(izinliMetin)]);
+  const yabanci = tutarlar(t).filter((x) => !izinli.has(x));
+  if (yabanci.length) return { tamam: false, neden: `Listede olmayan tutar: ${yabanci[0]}` };
+  // Stokta olmayan iPhone modeli "var" gibi yazılmasın (müşterinin sorduğu model anılabilir)
+  const sadeT = " " + C.sade(t).replace(/[^a-z0-9 ]/g, " ") + " ", sadeM = " " + C.sade(musteriMetni).replace(/[^a-z0-9 ]/g, " ") + " ";
+  let kalan = sadeT;
+  for (const mb of [...C.IPHONE_MODELLERI].sort((a, b) => b.model.length - a.model.length)) {
+    const ad = " " + C.sade(mb.model).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim() + " ";
+    if (!kalan.includes(ad)) continue;
+    kalan = kalan.split(ad).join(" ");
+    if (!modeller.has(C.sade(mb.model)) && !sadeM.includes(ad.replace(/^ iphone /, " "))) return { tamam: false, neden: `Stokta olmayan model: ${mb.model}` };
+  }
+  for (const cumle of t.split(/(?<=[.!?…])\s+|\n+/)) if (RISKLI.test(cumle) && !OLUMSUZ.test(cumle)) return { tamam: false, neden: "Söz verilemeyecek ifade" };
+  return { tamam: true, metin: C.efendimli(t) };
+}
+
+/** Kural botunun anlamadığı müşteri mesajına cevap. Dönen: { tur: "cevap"|"panel"|"stok", metin?, neden? } */
+export async function musteriCevabiYaz(d, m, simdi = new Date()) {
+  const stok = stokSatirlari(d, simdi);
+  const sistem = yzTalimati(d, { subeId: m.subeId });
+  const gecmis = oncekiMesajlar(d, m, simdi, 12).slice(-6).map((x) => `Müşteri: ${String(x.metin).slice(0, 300)}${x.yanit?.metin ? `\nMağaza: ${String(x.yanit.metin).slice(0, 400)}` : x.oneri ? `\nMağaza: ${String(x.oneri).slice(0, 400)}` : ""}`).join("\n");
+  const icerik = `STOK (şube | cihaz — fiyat):\n${stok.metin}\n\n${gecmis ? `ÖNCEKİ YAZIŞMA:\n${gecmis}\n\n` : ""}MÜŞTERİNİN YENİ MESAJI: "${String(m.metin).slice(0, 800)}"`;
+  const ham = await yzCagir({ sistem, icerik: [{ type: "text", text: icerik }], maxTokens: 600, model: env("YZ_SOHBET_MODEL") || "claude-haiku-5-5", sinir: "sohbet" });
+  let x; try { x = jsonCikar(ham); } catch { return { tur: "panel", neden: "Yapay zekâ cevabı okunamadı" }; }
+  if (x.tur === "stok") return { tur: "stok", neden: String(x.neden || "Stok sorusu").slice(0, 80) };
+  if (x.tur !== "cevap") return { tur: "panel", neden: String(x.neden || "Yapay zekâ emin değil").slice(0, 80) };
+  const den = yzCevapDenetle(x.metin, { fiyatlar: stok.fiyatlar, modeller: stok.modeller, izinliMetin: sistem, musteriMetni: m.metin });
+  if (!den.tamam) { console.error("Yapay zekâ cevabı denetimden geçmedi:", den.neden); return { tur: "panel", neden: `Yapay zekâ cevabı gönderilmedi (${den.neden})` }; }
+  return { tur: "cevap", metin: den.metin };
 }

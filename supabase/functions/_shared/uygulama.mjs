@@ -5,7 +5,7 @@ import {
   durumGetir, olayEkle, olayOku, olaylarArasi, tumOlaylar, olaylariGeriYukle,
   oturumAc, oturumBul, oturumKapat, pinKilitli, pinHatali, pinDogru, yedekListesi, geceYedegi,
 } from "./depo.mjs";
-import { bagliKanallar, mesajIsle, botCevabiKapat, gonder, metaWebhook, telegramWebhook, instagramSenkron, ekibeSor } from "./kanallar.mjs";
+import { bagliKanallar, mesajIsle, botCevabiKapat, gonder, metaWebhook, telegramWebhook, evolutionWebhook, evolutionHazir, instagramSenkron, ekibeSor } from "./kanallar.mjs";
 import { env } from "./ortam.mjs";
 import { yzHazir, ekspertiz, kimlikOku, asistan, ilanYaz, stokOku } from "./yz.mjs";
 const json = (veri, status = 200, ek = {}) => new Response(JSON.stringify(veri), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...ek } });
@@ -46,7 +46,7 @@ const UCLAR = {
       kurulumKoduGerekli: !!env("KURULUM_KODU"), logo: d.ayar.magaza.logo || "", foto: subeFoto,
       kanallar: bagliKanallar(),
       yz: yzHazir(),
-      bot: { ekipSablon: !!env("WA_EKIP_SABLON"), instagram: !!env("IG_TOKEN") },
+      bot: { ekipSablon: !!env("WA_EKIP_SABLON"), instagram: !!env("IG_TOKEN"), evolution: evolutionHazir() },
     });
   },
 
@@ -260,7 +260,7 @@ const UCLAR = {
     const { olay, plan, cevapVar } = await mesajIsle({ kanal, telefon: b.telefon, eposta: b.eposta, kullanici: b.kullanici, ad: b.ad, metin, sube: b.sube });
     if (cevapVar) { await botCevabiKapat(olay.id, plan.cevap); return json({ tur: "cevap", cevap: plan.cevap }); }
     // Stok bilinmiyor: müşteriye "bakıp dönüyorum" denir, mesaj panelde bekler
-    if (plan.bekletme) return json({ tur: "bekle", cevap: plan.bekletme, neden: plan.neden, panele: true });
+    if (plan.bekletme) return json({ tur: plan.r.tur === "ekibe" || /stok/i.test(plan.neden || "") ? "bekle" : "devret", cevap: plan.bekletme, neden: plan.neden, panele: true });
     return json({ tur: "devret", neden: plan.neden || "Bot anlayamadı", panele: true });
   },
 };
@@ -296,6 +296,7 @@ async function yonlendir(req) {
   try {
     if (uc === "meta") return await metaWebhook(req);
     if (uc === "telegram") return await telegramWebhook(req);
+    if (uc === "evolution") return await evolutionWebhook(req);
     const ad = `${req.method} ${uc}`;
     const f = UCLAR[ad];
     if (!f) return hataYanit("Bulunamadı.", 404);

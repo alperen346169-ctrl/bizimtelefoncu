@@ -5,16 +5,65 @@
 //    "satıldı …", "stok"), müşteri sorusuna cevap ya da stok listesi (fotoğraf, Excel, PDF).
 // Anahtarlar sunucu ortam değişkenlerinden okunur (koda asla yazılmaz).
 import C from "./cekirdek.mjs";
-import { durumGetir, olayEkle, ilkKezMi } from "./depo.mjs";
+import { durumGetir, olayEkle, ilkKezMi, sohbetSustur, sohbetSessizMi, gidenKaydet, gidenMi } from "./depo.mjs";
 import { env } from "./ortam.mjs";
-import { yzHazir, stokOku, cevapDuzenle } from "./yz.mjs";
+import { yzHazir, stokOku, cevapDuzenle, musteriCevabiYaz } from "./yz.mjs";
+import { kurallariUygula, panelBilgisi } from "./kurallar.mjs";
 const GRAPH = () => `https://graph.facebook.com/${env("META_GRAPH_SURUM") || "v21.0"}`;
 // Sonradan cevap iletilebilen kanallar (SMS, e-posta, web formunda cevap anında döner)
 const SONRADAN_ILETILIR = new Set(["whatsapp", "instagram", "messenger", "telegram"]);
 
+// ---------------- Evolution API (WhatsApp, QR ile bağlanan dükkân numarası) ----------------
+// EVOLUTION_URL, EVOLUTION_ANAHTAR (global apikey), EVOLUTION_ORNEK (instance adı),
+// isteğe bağlı EVOLUTION_SUBELER ("pendik:Pendik,tuzla:Tuzla"), EVOLUTION_WEBHOOK_ANAHTARI (webhook adresindeki ?anahtar=)
+export const evolutionHazir = () => !!(env("EVOLUTION_URL") && env("EVOLUTION_ANAHTAR"));
+const evoOrnekleri = () => [...new Set([env("EVOLUTION_ORNEK"), ...Object.keys(eslemeOku("EVOLUTION_SUBELER"))].filter(Boolean))];
+// WhatsApp mesajı Evolution'dan mı gidecek (Meta Cloud API de tanımlıysa yalnızca Evolution örneğinden gelen sohbetler)
+const evolutionMu = (m) => evolutionHazir() && (!env("WA_TOKEN") || evoOrnekleri().includes(m?.hesap || ""));
+const evoOrnek = (m) => (evoOrnekleri().includes(m?.hesap) ? m.hesap : env("EVOLUTION_ORNEK") || evoOrnekleri()[0] || "");
+const evoAdres = (yol, ornek) => `${env("EVOLUTION_URL").replace(/\/+$/, "")}/${yol}/${encodeURIComponent(ornek)}`;
+const evoHedef = (m) => (String(m.hedef || "").includes("@") ? m.hedef : C.telefonDuzenle(m.telefon));
+const kisiAnahtari = (m) => String(m.telefon ? C.telefonDuzenle(m.telefon) : m.hedef || "");
+async function metinOzeti(t) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(t).trim().replace(/\s+/g, " ")));
+  return Array.from(new Uint8Array(b).slice(0, 12), (x) => x.toString(16).padStart(2, "0")).join("");
+}
+async function evoGonder(m, metin, { gecikme = 0 } = {}) {
+  const ornek = evoOrnek(m);
+  if (!ornek) throw new Error("Evolution örnek adı tanımlı değil (EVOLUTION_ORNEK).");
+  const numara = evoHedef(m);
+  if (!numara) throw new Error("Alıcı numarası yok.");
+  const govde = String(metin).slice(0, 4000);
+  // Telefondan gelen "benden giden" bildiriminde botun kendi mesajı personelinki sanılmasın
+  await gidenKaydet(`${kisiAnahtari(m)}:${await metinOzeti(govde)}`).catch(() => {});
+  const r = await fetch(evoAdres("message/sendText", ornek), { method: "POST", headers: { apikey: env("EVOLUTION_ANAHTAR"), "content-type": "application/json" },
+    body: JSON.stringify({ number: numara, text: govde, ...(gecikme > 0 ? { delay: Math.round(gecikme) } : {}) }) });
+  if (!r.ok) throw new Error(`Evolution gönderim hatası (${r.status}): ${(await r.text().catch(() => "")).slice(0, 300)}`);
+  const j = await r.json().catch(() => ({}));
+  const id = j?.key?.id || j?.data?.key?.id || "";
+  if (id) await gidenKaydet(`id:${id}`).catch(() => {});
+  return { messages: id ? [{ id }] : [] };
+}
+// Müşteriye cevaptan önce "yazıyor…" görünür ve birkaç saniye beklenir (daha doğal, numara için daha güvenli)
+const yaziyorSuresi = (metin) => {
+  const sabit = env("EVOLUTION_GECIKME_MS");
+  if (sabit !== "") return Math.max(0, Math.min(15000, Number(sabit) || 0));
+  return Math.min(8000, 2500 + String(metin).length * 25);
+};
+async function evoMedyaIndir(medya) {
+  if (medya.base64) return { veri: Uint8Array.from(atob(medya.base64), (c) => c.charCodeAt(0)), mime: medya.mime || "" };
+  const r = await fetch(evoAdres("chat/getBase64FromMediaMessage", medya.ornek), { method: "POST", headers: { apikey: env("EVOLUTION_ANAHTAR"), "content-type": "application/json" },
+    body: JSON.stringify({ message: { key: medya.key }, convertToMp4: false }) });
+  if (!r.ok) throw new Error("Dosya Evolution'dan alınamadı.");
+  const j = await r.json();
+  const b64 = String(j.base64 || "");
+  if (b64.length > 14_000_000) throw new C.IslemHatasi("Dosya çok büyük (en fazla 10 MB).");
+  return { veri: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), mime: String(j.mimetype || medya.mime || "").split(";")[0].trim() };
+}
+
 export function bagliKanallar() {
   return {
-    whatsapp: !!env("WA_TOKEN"),
+    whatsapp: !!env("WA_TOKEN") || evolutionHazir(),
     instagram: !!env("IG_TOKEN"),
     messenger: !!env("FB_SAYFA_TOKEN"),
     telegram: !!env("TG_TOKEN"),
@@ -34,16 +83,31 @@ function subeBul(d, ad) {
 
 // Gelen müşteri mesajını işler: botun planını çıkarır, panele kaydeder.
 // ekipIletebilir: cevap sonradan aynı kanaldan iletilebiliyorsa soru ekibe de sorulur.
-export async function mesajIsle(m, { ekipIletebilir = false } = {}) {
+export async function mesajIsle(m, { ekipIletebilir = false, sessiz = false } = {}) {
   const d = await durumGetir();
   const subeId = m.subeId || subeBul(d, m.sube);
   let plan;
   try { plan = C.musteriMesaji(d, { ...m, subeId }, new Date()); }
   catch (e) { console.error("Bot cevabı üretilemedi:", e); plan = { r: { tur: "devret", neden: "Bot hatası", metin: "", cihazlar: [] }, cevap: "", bekletme: "", ekibe: null, neden: "Bot hatası", kisiler: [] }; }
+  // Personel sohbeti telefondan sürdürüyor: bot cevap önermez, ekibe sormaz
+  if (sessiz) plan = { ...plan, cevap: "", bekletme: "", ekibe: null, kisiler: [], neden: "Personel telefondan konuşuyor (bot sessiz)" };
   // Ekibe ancak WhatsApp bağlıysa ve cevap müşteriye sonradan iletilebiliyorsa sorulur
   if (plan.ekibe && !(ekipIletebilir && SONRADAN_ILETILIR.has(m.kanal) && bagliKanallar().whatsapp)) {
     plan = { ...plan, ekibe: null, kisiler: [], bekletme: plan.r.tur === "ekibe" ? plan.bekletme : "", neden: plan.r.tur === "ekibe" ? "Stokta mı bilinmiyor" : plan.r.neden };
   }
+  // Dükkân kuralları: karşılama, pazarlık ve teknik servis cevapları
+  if (!sessiz) plan = kurallariUygula(d, m, plan, new Date());
+  // Kural botu anlayamadıysa yapay zekâ dener (stok listesi + dükkân kurallarıyla); cevabı kodla denetlenir
+  if (!sessiz && !plan.cevap && plan.r.tur === "devret" && plan.r.neden === "Bot anlayamadı" && !m.metinDisi && yzHazir() && C.botAyar(d).yzCevap !== false) {
+    try {
+      const y = await musteriCevabiYaz(d, { ...m, subeId }, new Date());
+      if (y.tur === "cevap") plan = { ...plan, cevap: y.metin, ekibe: null, kisiler: [], bekletme: "", neden: "", yz: true };
+      else if (y.tur === "stok" && plan.ekibe) plan = { ...plan, bekletme: C.botAyar(d).bekletmeMetni, neden: "Yapay zekâ: stok sorusu · ekibe iletildi" };
+      else if (y.neden) plan = { ...plan, neden: `${plan.neden} · ${y.neden}` };
+    } catch (e) { console.error("Yapay zekâ cevabı kullanılamadı, kural botu devam ediyor:", e.message); }
+  }
+  // Panele düşen mesajda müşteriye bilgi verilir (1. kez teşekkür, 2. kez "ilettim", 3. kez son bilgi)
+  if (!sessiz) plan = panelBilgisi(d, m, plan, new Date());
   const r = plan.r;
   // Talep radarı: hangi cihaz soruldu, stokta var mıydı (kişisel veri yok)
   try {
@@ -71,8 +135,9 @@ async function graphPost(yol, token, govde) {
 }
 const waNumarasi = (m) => m.hesap || Object.keys(eslemeOku("WA_SUBELER"))[0] || env("WA_NUMARA_ID");
 
-export async function gonder(m, metin) {
+export async function gonder(m, metin, { gecikme = 0 } = {}) {
   const kanal = m.kanal || "whatsapp";
+  if (kanal === "whatsapp" && evolutionMu(m)) return evoGonder(m, metin, { gecikme });
   if (kanal === "whatsapp") {
     const token = env("WA_TOKEN"); if (!token) throw new Error("WhatsApp bağlı değil (WA_TOKEN yok).");
     const numaraId = waNumarasi(m);
@@ -113,7 +178,7 @@ export async function ekibeSor(mesajId) {
     try { const r = await gonder(hedef, metin); if (r?.messages?.[0]?.id) idler.push(r.messages[0].id); }
     catch (e) {
       const sablon = env("WA_EKIP_SABLON");
-      if (sablon) {
+      if (sablon && !evolutionMu(hedef)) {
         try { const r = await sablonGonder(hedef, sablon, C.ekipSablonParametreleri(d, m)); if (r?.messages?.[0]?.id) idler.push(r.messages[0].id); continue; }
         catch (e2) { hata = e2.message; }
       } else hata = e.message;
@@ -128,15 +193,21 @@ async function isleVeCevapla(m) {
   const d = await durumGetir();
   if (m.kanal === "whatsapp" && C.ekipUyesi(d, m.telefon)) return ekipMesajiIsle(m);
   if (!m.metin) m = { ...m, metin: `[${m.tip || "ek"} mesajı]`, metinDisi: true };
+  // Personel bu müşteriyle telefondan konuşuyorsa bot karışmaz; mesaj yalnızca panele düşer
+  if (m.kanal === "whatsapp" && evolutionMu(m) && (await sohbetSessizMi(kisiAnahtari(m)))) {
+    await mesajIsle(m, { ekipIletebilir: false, sessiz: true });
+    return;
+  }
   const { olay, plan } = await mesajIsle(m, { ekipIletebilir: true });
   const bagli = bagliKanallar()[m.kanal];
+  const yazGecikme = (t) => (m.kanal === "whatsapp" && evolutionMu(m) ? yaziyorSuresi(t) : 0);
   if (plan.cevap) {
     if (!bagli) return;
-    try { await gonder(m, plan.cevap); await botCevabiKapat(olay.id, plan.cevap); }
+    try { await gonder(m, plan.cevap, { gecikme: yazGecikme(plan.cevap) }); await botCevabiKapat(olay.id, plan.cevap); }
     catch (e) { console.error("Otomatik cevap gönderilemedi, mesaj panelde bekliyor:", e.message); }
     return;
   }
-  if (plan.bekletme && bagli) await gonder(m, plan.bekletme).catch((e) => console.error("Bekletme mesajı gönderilemedi:", e.message));
+  if (plan.bekletme && bagli) await gonder(m, plan.bekletme, { gecikme: yazGecikme(plan.bekletme) }).catch((e) => console.error("Bekletme mesajı gönderilemedi:", e.message));
   if (plan.ekibe) await ekibeSor(olay.id).catch((e) => console.error("Ekibe sorulamadı:", e));
 }
 
@@ -183,7 +254,7 @@ async function ekipMesajiIsle(m) {
     const d = await durumGetir();
     const uye = C.ekipUyesi(d, m.telefon);
     if (m.medya) {
-      const { veri, mime } = await waMedyaIndir(m.medya.id);
+      const { veri, mime } = m.medya.evo ? await evoMedyaIndir(m.medya) : await waMedyaIndir(m.medya.id);
       return cevapla((await stokDosyasiIsle({ veri, mime: mime || m.medya.mime || "", aciklama: m.metin, uye })).yanit);
     }
     if (!m.metin) return cevapla("Sesli mesajı henüz anlayamıyorum 🙏 Yazıyla yazar mısınız? (*yardım* yazarsanız komutları gönderirim)");
@@ -285,6 +356,73 @@ export async function telegramWebhook(req) {
     try {
       await isleVeCevapla({ kanal: "telegram", hedef: String(msg.chat.id), kullanici: msg.from?.username || "", ad: [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(" "), metin: msg.text, sube: env("KANAL_SUBE_TELEGRAM") });
     } catch (e) { console.error("Telegram mesajı işlenemedi:", e); }
+  }
+  return new Response("ok");
+}
+
+// ---------------- Evolution API webhook (messages.upsert) ----------------
+// Evolution'da webhook adresi: {BOT_API}/api/evolution?anahtar={EVOLUTION_WEBHOOK_ANAHTARI}, olay: MESSAGES_UPSERT
+const sarmal = (msg) => {
+  let x = msg || {};
+  for (let i = 0; i < 4; i++) {
+    const ic = x.ephemeralMessage?.message || x.viewOnceMessage?.message || x.viewOnceMessageV2?.message || x.documentWithCaptionMessage?.message || x.editedMessage?.message;
+    if (!ic) break; x = ic;
+  }
+  return x;
+};
+export function evoMesaji(veri, ornek) {
+  const key = veri?.key || {};
+  const jid = String(key.remoteJid || "");
+  if (!jid || /@g\.us$|@broadcast$|@newsletter$|^status@/.test(jid)) return null;
+  const msg = sarmal(veri.message);
+  if (msg.protocolMessage || msg.reactionMessage || msg.senderKeyDistributionMessage && Object.keys(msg).length === 1) return null;
+  // Yeni WhatsApp kimlikleri (@lid): gerçek numara ayrı alanda gelir
+  const pn = [key.remoteJidAlt, key.senderPn, veri.senderPn].map((x) => String(x || "")).find((x) => /@s\.whatsapp\.net$/.test(x));
+  const numaraJid = /@s\.whatsapp\.net$/.test(jid) ? jid : pn || "";
+  const telefon = numaraJid ? numaraJid.split("@")[0].replace(/\D/g, "") : "";
+  const tip = Object.keys(msg).find((k) => /Message$/.test(k)) || (msg.conversation != null ? "conversation" : "");
+  const metin = msg.conversation || msg.extendedTextMessage?.text || msg.imageMessage?.caption || msg.documentMessage?.caption || msg.videoMessage?.caption
+    || msg.buttonsResponseMessage?.selectedDisplayText || msg.templateButtonReplyMessage?.selectedDisplayText || msg.listResponseMessage?.title || "";
+  const ctx = msg.extendedTextMessage?.contextInfo || msg.imageMessage?.contextInfo || msg.documentMessage?.contextInfo || veri.contextInfo || {};
+  const dosya = msg.imageMessage || msg.documentMessage;
+  const medya = dosya ? { evo: true, ornek, key: { id: key.id, remoteJid: jid, fromMe: !!key.fromMe }, mime: String(dosya.mimetype || "").split(";")[0].trim(), ad: dosya.fileName || "", base64: veri.message?.base64 || msg.base64 || "" } : null;
+  return {
+    mid: String(key.id || ""), kanal: "whatsapp", telefon, hedef: numaraJid ? "" : jid, ad: String(veri.pushName || "").slice(0, 80), metin: String(metin).trim(), medya,
+    tip: tip === "conversation" || tip === "extendedTextMessage" ? "text" : tip.replace(/Message$/, ""), baglam: String(ctx.stanzaId || ""), hesap: ornek, benden: !!key.fromMe,
+  };
+}
+
+// Personel dükkânın telefonundan bu müşteriye yazdı: bot o sohbette susar, bekleyen mesajları kapanır
+async function personelYazdi(m) {
+  const kisi = kisiAnahtari(m);
+  if (!kisi) return;
+  if (m.mid && (await gidenMi(`id:${m.mid}`))) return; // botun kendi mesajı
+  if (m.metin && (await gidenMi(`${kisi}:${await metinOzeti(m.metin)}`))) return;
+  const d = await durumGetir();
+  if (C.ekipUyesi(d, m.telefon)) return; // ekibe yazılan mesaj müşteri sohbeti değildir
+  await sohbetSustur(kisi, Math.max(5, Number(env("BOT_SUSMA_DK")) || 60));
+  const bekleyen = (d.mesajlar || []).filter((x) => x.kanal === "whatsapp" && x.durum === "bekliyor" && kisiAnahtari(x) === kisi);
+  for (const x of bekleyen) await olayEkle("mesaj.cevap", () => ({ id: x.id, metin: m.metin ? `(Telefondan) ${m.metin}` : "", yontem: "uygulama" }), null).catch(() => {});
+}
+
+export async function evolutionWebhook(req) {
+  const sir = env("EVOLUTION_WEBHOOK_ANAHTARI");
+  const verilen = new URL(req.url).searchParams.get("anahtar") || req.headers.get("x-webhook-anahtari") || "";
+  if (sir.length < 16 || verilen.length !== sir.length || verilen !== sir) return new Response("Yetkisiz", { status: 401 });
+  let g; try { g = await req.json(); } catch { return new Response("ok"); }
+  const olayAdi = String(g.event || "").toLowerCase().replace(/_/g, ".");
+  if (olayAdi && olayAdi !== "messages.upsert") return new Response("ok");
+  const ornek = String(g.instance || g.instanceName || env("EVOLUTION_ORNEK") || "");
+  const sube = eslemeOku("EVOLUTION_SUBELER")[ornek] || env("EVOLUTION_SUBE") || "";
+  for (const veri of Array.isArray(g.data) ? g.data : g.data?.messages || [g.data]) {
+    const m = evoMesaji(veri, ornek);
+    if (!m || !m.mid) continue;
+    try {
+      if (!(await ilkKezMi(`evolution/${ornek}/${m.benden ? "ben/" : ""}${m.mid}`))) continue;
+      if (m.benden) { await personelYazdi(m); continue; }
+      if (!m.telefon && !m.hedef) continue;
+      await isleVeCevapla({ ...m, sube });
+    } catch (e) { console.error("Evolution mesajı işlenemedi:", e); }
   }
   return new Response("ok");
 }

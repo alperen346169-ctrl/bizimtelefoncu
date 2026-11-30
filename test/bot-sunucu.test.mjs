@@ -128,10 +128,11 @@ test("fotoğraf geldi ama yapay zekâ bağlı değil: ekibe nasıl göndereceği
   assert.match(sonGiden(EKIP).text.body, /yapay zekâ bağlantısı gerekiyor/);
 });
 
-test("pazarlık ekibe iletilir; 24 saat penceresi kapalıysa şablonla gider", async () => {
+test("şikâyet ekibe iletilir, müşteriye bilgi gider; 24 saat penceresi kapalıysa şablonla gider", async () => {
   process.env.WA_EKIP_SABLON = "musteri_sorusu";
   kapaliPencere.add(EKIP);
-  await yazi("905550000004", "son fiyat ne olur 13 pro");
+  await yazi("905550000004", "aldığım 13 pro çalışmıyor iade etmek istiyorum");
+  assert.match(sonGiden("905550000004").text.body, /Anlayışınız için çok teşekkür ederim efendim/);
   const s = sonGiden(EKIP);
   assert.equal(s.type, "template"); assert.equal(s.template.name, "musteri_sorusu");
   assert.equal(s.template.components[0].parameters.length, 2);
@@ -142,6 +143,16 @@ test("pazarlık ekibe iletilir; 24 saat penceresi kapalıysa şablonla gider", a
   assert.equal(m.ekip.tur, "devret"); assert.equal(m.ekip.kime, 1);
   await yazi(EKIP, `#${m.ekip.no} 31.500 son, gelsin konuşalım`);
   assert.equal(sonGiden("905550000004").text.body, "Efendim, 31.500 son, gelsin konuşalım");
+});
+
+test("pazarlık panele düşmez: sabit nazik cevap; teknik servis künye ile yönlendirilir", async () => {
+  await yazi("905550000007", "son fiyat ne olur 13 pro");
+  assert.match(sonGiden("905550000007").text.body, /Fiyatlarımız güncel piyasa fiyatlarıdır efendim/);
+  await guncel();
+  assert.equal(durum.mesajlar.at(-1).ekip, undefined);
+  await yazi("905550000007", "ekran değişimi yapıyor musunuz");
+  // Tek şube (Kadıköy) var, servis şubesi (Tuzla) yok: eski gibi ekibe gider ve müşteriye 2. kez bilgi mesajı
+  assert.match(sonGiden("905550000007").text.body, /Anlayışınız için|ilettim/);
 });
 
 test("ekip numarası olmayan müşteri mesajı komut sayılmaz", async () => {
@@ -166,7 +177,7 @@ test("yapay zekâ bağlıyken: stok ekranı fotoğrafı okunur, serbest cevap na
   assert.match(istek.messages[0].content[1].text, /sabah listesi/);
   await guncel();
   assert.ok(Object.values(durum.vitrin).some((x) => x.model === "iPhone 15 Pro" && x.renk === "Gri (Natürel Titanyum)" && x.pil === 90));
-  await yazi("905550000006", "en son kaç olur 15 pro");
+  await yazi("905550000006", "aldığım 15 pro bozuldu");
   await guncel();
   const m = durum.mesajlar.at(-1);
   await yazi(EKIP, `#${m.ekip.no} 31.500 son gelsin konuşalım`);
