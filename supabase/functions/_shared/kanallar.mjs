@@ -88,27 +88,29 @@ export async function mesajIsle(m, { ekipIletebilir = false, sessiz = false } = 
   let plan;
   try { plan = C.musteriMesaji(d, { ...m, subeId }, new Date()); }
   catch (e) { console.error("Bot cevabı üretilemedi:", e); plan = { r: { tur: "devret", neden: "Bot hatası", metin: "", cihazlar: [] }, cevap: "", bekletme: "", ekibe: null, neden: "Bot hatası", kisiler: [] }; }
+  const kural = plan; // talep radarı stokta var mıydı bilgisini kural botundan alır
+  // Her müşteri mesajı önce yapay zekâya sorulur (güncel stok + dükkân kuralları); kural botu yedektir.
+  // Cevap kodla denetlenir: listede olmayan tutar/model ya da verilemeyecek söz varsa kural botunun cevabı kullanılır.
+  if (!sessiz && !m.metinDisi && yzHazir() && C.botAyar(d).yzCevap !== false) {
+    try {
+      const x = await musteriCevabiYaz(d, { ...m, subeId }, new Date());
+      const { plan: yzPlan, red } = C.yzPlani(d, { ...m, subeId }, x, new Date());
+      if (yzPlan) plan = yzPlan;
+      else { console.error("Yapay zekâ cevabı kullanılmadı, kural botu cevaplıyor:", red); plan = { ...plan, neden: plan.neden ? `${plan.neden} · yapay zekâ: ${red}` : plan.neden, yzRed: red }; }
+    } catch (e) { console.error("Yapay zekâya ulaşılamadı, kural botu cevaplıyor:", e.message); }
+  }
   // Personel sohbeti telefondan sürdürüyor: bot cevap önermez, ekibe sormaz
   if (sessiz) plan = { ...plan, cevap: "", bekletme: "", ekibe: null, kisiler: [], neden: "Personel telefondan konuşuyor (bot sessiz)" };
   // Ekibe ancak WhatsApp bağlıysa ve cevap müşteriye sonradan iletilebiliyorsa sorulur
   if (plan.ekibe && !(ekipIletebilir && SONRADAN_ILETILIR.has(m.kanal) && bagliKanallar().whatsapp)) {
     plan = { ...plan, ekibe: null, kisiler: [], neden: plan.r.tur === "ekibe" ? "Stokta mı bilinmiyor" : String(plan.neden || plan.r.neden).replace(" · ekibe iletildi", "") };
   }
-  // Kural botu anlayamadıysa yapay zekâ dener (stok listesi + dükkân kurallarıyla); cevabı kodla denetlenir
-  if (!sessiz && !plan.cevap && plan.r.tur === "devret" && plan.r.neden === "Bot anlayamadı" && !m.metinDisi && yzHazir() && C.botAyar(d).yzCevap !== false) {
-    try {
-      const y = await musteriCevabiYaz(d, { ...m, subeId }, new Date());
-      if (y.tur === "cevap") plan = { ...plan, cevap: y.metin, ekibe: null, kisiler: [], bekletme: "", neden: "", yz: true };
-      else if (y.tur === "stok" && plan.ekibe) plan = { ...plan, bekletme: C.botAyar(d).bekletmeMetni, neden: "Yapay zekâ: stok sorusu · ekibe iletildi" };
-      else if (y.neden) plan = { ...plan, neden: `${plan.neden} · ${y.neden}` };
-    } catch (e) { console.error("Yapay zekâ cevabı kullanılamadı, kural botu devam ediyor:", e.message); }
-  }
-  const r = plan.r;
+  const r = plan.r, kr = kural.r;
   // Talep radarı: hangi cihaz soruldu, stokta var mıydı (kişisel veri yok)
   try {
     const q = m.metinDisi ? {} : C.soruCoz(C.baglamliMetin(d, m, new Date()));
     if (q.model) await olayEkle("talep.kayit", () => ({ model: q.model, hafiza: q.hafiza || "", renk: q.renk?.halk || "", durum: q.durum || "", subeId, kanal: m.kanal,
-      vardi: (r.cihazlar || []).some((c) => c.subeId === subeId || (c.vitrin && !c.subeId)), digerde: (r.cihazlar || []).some((c) => c.subeId && c.subeId !== subeId) }), null);
+      vardi: (kr.cihazlar || []).some((c) => c.subeId === subeId || (c.vitrin && !c.subeId)), digerde: (kr.cihazlar || []).some((c) => c.subeId && c.subeId !== subeId) }), null);
   } catch (e) { console.error("Talep kaydı:", e); }
   const { olay } = await olayEkle("mesaj.gelen", () => ({
     kanal: m.kanal, telefon: m.telefon || "", hedef: m.hedef || "", kullanici: m.kullanici || "", eposta: m.eposta || "",

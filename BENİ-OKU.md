@@ -42,8 +42,8 @@ Dükkânın kendi numarası telefonda WhatsApp Business'ta açık kalır; bot ay
 5. Sunucuyu yeniden yayınla: `supabase functions deploy api --project-ref iivxwebijqgqmvvcwosd --no-verify-jwt`.
 
 Nasıl davranır:
-- Gelen mesajı önce kural botu cevaplar (stok, fiyat, taksit, konum, saat, garanti, kargo, takas). Anlamadığını yapay zekâ (Claude Haiku 5.5) stok listesi ve dükkân kurallarıyla cevaplar. Yapay zekânın cevabı kodla denetlenir: listede olmayan tutar, stokta olmayan model ya da ayırtma/indirim/kargo sözü varsa gönderilmez, mesaj panele ve ekibe düşer. Yapay zekâ hata verirse kural botu devam eder.
-- Kurallar (çekirdekte, panel önizlemesi ve canlı deneme sayfası da aynısını kullanır; yapay zekâ talimatı `supabase/functions/_shared/kurallar.mjs`): cihaz satırlarında renk emojisi, değişen parça yalnızca varsa; yeni müşteriye Selin tanıtımı, aynı gün tekrar selamda kısa karşılama; pazarlıkta sabit nazik cevap (panele düşmez); teknik serviste yalnızca servis şubesinin künyesi; şikâyet/iade/anlaşılmayan mesajda 1. kez teşekkür, 2. kez "ilettim", 3. kez son bilgi, sonrasında sessiz.
+- Her müşteri mesajı önce yapay zekâya (Claude Haiku 5.5) sorulur. Yapay zekâ her mesajda **o anki stok listesini** (WinGSM'den birkaç dakikada bir okunan + ekibin öğrettikleri), aynı müşteriyle son yazışmayı ve dükkân kurallarını görür. Cevabı kodla denetlenir: listede olmayan tutar, stokta olmayan model ya da ayırtma/indirim/kargo sözü varsa gönderilmez, kural botunun cevabı gider. Yapay zekâ bilmediği cihazı ekibe sordurur ("bakıp dönüyorum"), şikâyet gibi mesajları panele bırakır. Yapay zekâya ulaşılamazsa kural botu cevaplar.
+- Kurallar (çekirdekte, panel önizlemesi ve canlı deneme sayfası da aynısını kullanır; yapay zekâ talimatı ve denetimi de çekirdekte: `yzTalimati`, `yzIcerik`, `yzPlani`): cihaz satırlarında renk emojisi, değişen parça yalnızca varsa; yeni müşteriye Selin tanıtımı, aynı gün tekrar selamda kısa karşılama; pazarlıkta sabit nazik cevap (panele düşmez); teknik serviste yalnızca servis şubesinin künyesi; şikâyet/iade/anlaşılmayan mesajda 1. kez teşekkür, 2. kez "ilettim", 3. kez son bilgi, sonrasında sessiz.
 - Personel dükkânın telefonundan bir müşteriye yazınca bot o sohbette `BOT_SUSMA_DK` (varsayılan 60) dakika susar; o müşterinin paneldeki bekleyen mesajları "telefondan cevaplandı" olarak kapanır. Botun kendi mesajları bu sayılmaz.
 - Ekip numaraları (Ayarlar › Mesaj asistanı) dükkân numarasına yazınca komut/stok dosyası/soru cevabı olarak işlenir; Meta'daki 24 saat kuralı burada yoktur.
 
@@ -56,15 +56,15 @@ Dükkân stokta WinGSM gibi kendi programını kullanıyorsa panel **“Yalnızc
 3. **Komutlar** (ekip numarasından): `geldi 13 pro 128 mavi pil 89 32500` · `satıldı 13 pro mavi` · `14 pro bitti` · `fiyat 13 pro 128 31500` · `stok` · `bekleyen` · `yardım`. Cevabın başına `!` konursa bot metni aynen iletir.
 4. **Instagram:** `IG_TOKEN` tanımlıysa ve ayar açıksa gece yedeğiyle birlikte gönderi açıklamalarından stok okunur (Botun stoğu sayfasından elle de çalıştırılabilir; “satıldı” yazan gönderiler alınmaz).
 
-**Stok programından otomatik okuma (ekip hiçbir şey yapmaz):** program (WinGSM vb.) internetten açılan bir siteyse okuyucu her 15 dakikada dükkânın kendi hesabıyla programa girer, stok listesini okur (sayfa sayfa) ve `/api/stok-aktar` ile botun stoğuna yazar. Dükkânda hiçbir bilgisayarın açık kalması gerekmez. Yalnızca okur, programda hiçbir şeyi değiştirmez. Alış fiyatı ve IMEI kaydedilmez. Kod: `stok-okuyucu/`.
+**Stok programından otomatik okuma (ekip hiçbir şey yapmaz):** program (WinGSM vb.) internetten açılan bir siteyse okuyucu birkaç dakikada bir (varsayılan 5) dükkânın kendi hesabıyla programa girer, stok listesini okur (sayfa sayfa) ve `/api/stok-aktar` ile botun stoğuna yazar. Dükkânda hiçbir bilgisayarın açık kalması gerekmez. Yalnızca okur, programda hiçbir şeyi değiştirmez. Alış fiyatı ve IMEI kaydedilmez. Kod: `stok-okuyucu/`.
 
 Önce kontrol: telefonda Wi-Fi kapalıyken (mobil veriyle) programın giriş sayfası açılıyorsa buluttan okunabilir. Adres `192.168…`, `10.…` ya da `localhost` ise program yalnızca dükkânın ağında çalışıyordur; buluttan okunamaz.
 
 **Railway'de (önerilen, Evolution ile aynı yerde):**
 - Railway projesinde *New › GitHub Repo* › bu depo. Servisin *Settings › Root Directory* alanına `stok-okuyucu` yazılır; Dockerfile kendiliğinden bulunur. *Region* olarak Avrupa seçilir.
-- *Variables*: `STOK_GIRIS_ADRESI`, `STOK_KULLANICI`, `STOK_SIFRE`, `STOK_LISTE_ADRESI`, `BOT_API`, `STOK_AKTARIM_ANAHTARI` (aşağıdaki açıklamalarla aynı). İsteğe bağlı: `OKUMA_ARALIGI_DAKIKA` (15), `CALISMA_SAATLERI` (`08-23`, Türkiye saati; gün boyu için `00-24`).
+- *Variables*: `STOK_GIRIS_ADRESI`, `STOK_KULLANICI`, `STOK_SIFRE`, `STOK_LISTE_ADRESI`, `BOT_API`, `STOK_AKTARIM_ANAHTARI` (aşağıdaki açıklamalarla aynı). İsteğe bağlı: `OKUMA_ARALIGI_DAKIKA` (5), `CALISMA_SAATLERI` (`08-23`, Türkiye saati; gün boyu için `00-24`).
 - *Deployments › View logs*: her okumada “Okundu: N satır … botun stoğu güncellendi” ya da hata satırı görünür. Okuma başarısız olursa 3 dakika sonra yeniden dener; botta eski liste kalır.
-- Daha ucuzu: `TEK_SEFER=1` değişkeni ve *Settings › Cron Schedule* `*/15 5-19 * * *` (UTC) ile servis yalnızca okurken çalışır.
+- Daha ucuzu: `TEK_SEFER=1` değişkeni ve *Settings › Cron Schedule* `*/5 5-19 * * *` (UTC) ile servis yalnızca okurken çalışır.
 
 **GitHub'da (ücretsiz, ama zamanlanmış işler gecikebilir ve sunucular yurt dışında):** `.github/workflows/stok-oku.yml` 09:00–23:00 arası 15 dakikada bir çalışır.
 - GitHub › Settings › Secrets and variables › Actions › *New repository secret*: `STOK_GIRIS_ADRESI` (giriş sayfası), `STOK_KULLANICI`, `STOK_SIFRE` (mümkünse yalnızca stok görebilen ayrı kullanıcı), `STOK_LISTE_ADRESI` (girişten sonra stok listesinin adresi), `BOT_API` (`https://iivxwebijqgqmvvcwosd.supabase.co/functions/v1`), `STOK_AKTARIM_ANAHTARI` (en az 24 karakterlik rastgele bir metin).

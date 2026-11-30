@@ -6,7 +6,7 @@
 //  Railway › Variables:
 //    STOK_GIRIS_ADRESI, STOK_KULLANICI, STOK_SIFRE, STOK_LISTE_ADRESI, BOT_API, STOK_AKTARIM_ANAHTARI
 //  İsteğe bağlı:
-//    OKUMA_ARALIGI_DAKIKA  varsayılan 15
+//    OKUMA_ARALIGI_DAKIKA  varsayılan 5 (en az 5)
 //    CALISMA_SAATLERI      varsayılan 08-23 (Türkiye saati; 00-24 = gün boyu)
 //    STOK_PROGRAM_ADI      varsayılan WinGSM
 //    STOK_TABLO            tablo bulunamazsa CSS seçici
@@ -16,7 +16,7 @@ import { chromium } from "playwright";
 import { ayarlariAl, stokOku } from "./okuyucu.mjs";
 
 const DK = 60_000;
-const aralik = Math.max(5, Number(process.env.OKUMA_ARALIGI_DAKIKA) || 15) * DK;
+const aralik = Math.max(5, Number(process.env.OKUMA_ARALIGI_DAKIKA) || 5) * DK;
 const hataAraligi = 3 * DK;
 const [basSaat, bitSaat] = (process.env.CALISMA_SAATLERI || "08-23").split("-").map((x) => Number(x));
 

@@ -35,7 +35,8 @@ globalThis.fetch = async (url, o = {}) => {
   throw new Error("beklenmeyen istek: " + u);
 };
 const { istekIsle: api } = await import("../supabase/functions/_shared/uygulama.mjs");
-const { yzCevapDenetle, tutarlar } = await import("../supabase/functions/_shared/yz.mjs");
+const { default: C } = await import("../supabase/functions/_shared/cekirdek.mjs");
+const { yzCevapDenetle, tutarlar } = C;
 
 async function cagir(yol, { method = "GET", govde, oturum } = {}) {
   const r = await api(new Request("https://site.test" + yol, { method, headers: { "content-type": "application/json", ...(oturum ? { authorization: "Bearer " + oturum } : {}) }, body: govde ? JSON.stringify(govde) : undefined }));
@@ -180,6 +181,28 @@ test("yapay zekâ: kural botunun anlamadığını cevaplar; denetimden geçmeyen
   yz.cevap = "bozuk";
   await yazi("905550000011", "kızıma doğum günü hediyesi almak istiyorum ne önerirsiniz");
   assert.match(son("905550000011").text, /Anlayışınız için/);
+  delete process.env.ANTHROPIC_API_KEY;
+});
+
+test("yapay zekâ önce: stok sorusunu da yapay zekâ cevaplar; bilmediğini ekibe, şikâyeti panele bırakır", async () => {
+  process.env.ANTHROPIC_API_KEY = "test-yz";
+  yz.cevap = JSON.stringify({ tur: "cevap", metin: "Evet efendim 🌷 📱 iPhone 13 Pro 🔵 Mavi · 128 GB — *32.500 ₺* mevcut 🙂" });
+  await yazi("905550000020", "13 pro 128 var mı");
+  assert.equal(son("905550000020").text, "Evet efendim 🌷 📱 iPhone 13 Pro 🔵 Mavi · 128 GB — *32.500 ₺* mevcut 🙂");
+  assert.match(yz.istekler.at(-1).messages[0].content[0].text, /MÜŞTERİNİN YENİ MESAJI: "13 pro 128 var mı"/);
+  // Bilmediği cihaz: "bakıp dönüyorum" + ekibe soru
+  yz.cevap = JSON.stringify({ tur: "stok", neden: "Listede yok", model: "iPhone 12 mini 64 GB" });
+  await yazi("905550000021", "12 mini 64 lük var mı acaba");
+  assert.match(son("905550000021").text, /kontrol edip size dönüyorum/);
+  assert.match(son(EKIP).text, /iPhone 12 mini/);
+  // Yapay zekâ emin değil: panele + ekibe, müşteriye teşekkür
+  yz.cevap = JSON.stringify({ tur: "panel", neden: "Şikâyet" });
+  await yazi("905550000022", "telefonda bir tuhaflık var");
+  assert.match(son("905550000022").text, /Anlayışınız için/);
+  // Yapay zekâ yanlış fiyat yazarsa kural botunun cevabı gider
+  yz.cevap = JSON.stringify({ tur: "cevap", metin: "Efendim 13 Pro 128 GB 29.999 ₺ 🙂" });
+  await yazi("905550000023", "13 pro 128 var mı");
+  assert.match(son("905550000023").text, /32\.500/); assert.doesNotMatch(son("905550000023").text, /29\.999/);
   delete process.env.ANTHROPIC_API_KEY;
 });
 
