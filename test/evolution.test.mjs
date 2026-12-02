@@ -168,7 +168,7 @@ test("yapay zekâ önce: her mesajı skill talimatıyla cevaplar; talimat ve sto
   await yazi(M, "kızıma hediye bakıyorum ne önerirsiniz");
   assert.match(son(M).text, /Kızınız için/);
   const istek = yz.istekler.at(-1);
-  assert.equal(istek.model, "claude-opus-5-5");
+  assert.equal(istek.model, "claude-sonnet-5-5");
   assert.equal(istek.max_tokens, 1500);
   // sistem: [talimat (skill metni + güncel bilgiler), stok] — ikisi de önbellekli
   assert.equal(istek.system.length, 2);

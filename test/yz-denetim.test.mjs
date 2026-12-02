@@ -61,6 +61,18 @@ C.uygula(d2, { id: C.olayAnahtari(Date.parse("2026-12-02T09:00:00Z")), t: "2026-
 const t2 = C.yzTalimati(d2, { subeId: P });
 assert.match(t2, /# Kral GSM · WhatsApp asistanı\n\n## Üslup\n- Kısa yaz\./); assert.doesNotMatch(t2, /Demo stok|iPhone 99|name: x|deneme ve geliştirme/);
 assert.doesNotMatch(t2, /## Kalıcı kurallar/); assert.match(t2, /## Bu dükkânın güncel bilgileri/);
+// Cihaz alımı/takas: yurtdışı cihaz alımı olmadığı hem yapay zekâ kurallarında hem kural botunun cevabında geçer
+assert.match(ist.sistem, /Cihaz alımı ve takas cevaplarında yurtdışı cihaz almadığımızı mutlaka belirt/);
+assert.match(ist.sistem, /Yalnızca Türkiye cihazlarını alıyoruz, yurtdışı cihaz alımımız yok/);
+for (const soru of ["telefonumu satmak istiyorum", "elimde 13 var takas olur mu", "11 pro max kaça alırsınız", "ipad alır mısınız"]) {
+  const r = C.musteriCevabi(d, soru, { subeId: P });
+  assert.match(r.metin, /yurtdışı cihaz alımımız yok/, soru);
+}
+for (const soru of ["telefonlar kayıtlı mı", "yurtdışı telefon var mı", "türkiye cihazı mı"]) assert.match(C.musteriCevabi(d, soru, { subeId: P }).metin, /Türkiye kayıtlı/, soru);
+// Yapay zekânın takas cevabı (yurtdışı notuyla) denetimden geçer
+assert.ok(C.yzPlani(d, { kanal: "whatsapp", telefon: "905550006666", metin: "elimdeki 14 pro'yu satmak istiyorum", subeId: P },
+  { tur: "cevap", metin: `Takas ve cihaz alımında değerlendirmeyi cihazı görerek yapıyoruz efendim 🤝 Yalnızca Türkiye cihazlarını alıyoruz, yurtdışı cihaz alımımız yok 🙏 Pendik mağazamıza uğrarsanız ekip arkadaşlarımız hemen fiyat verir 🙂\n\n${C.subeKunyesi(d.subeler[P])}` }, simdi).plan);
+
 // Yapay zekânın JSON'u: kod bloğu içinde ya da metinde kaçışsız satır sonu olsa da okunur
 assert.deepEqual(C.yzJson('```json\n{"tur":"cevap","metin":"a\\nb"}\n```'), { tur: "cevap", metin: "a\nb" });
 assert.deepEqual(C.yzJson('{\n  "tur": "cevap",\n  "metin": "Merhaba efendim 🌷\n📱 iPhone 13 \\"Mavi\\""\n}'), { tur: "cevap", metin: 'Merhaba efendim 🌷\n📱 iPhone 13 "Mavi"' });
