@@ -112,11 +112,27 @@ Sadece müşteriye gidecek metni döndür.`;
   return String(t || "").replace(/^["“]|["”]$/g, "").trim();
 }
 
-// ---------------- Müşteri sohbeti: kural botunun anlamadığı mesajlar ----------------
-// Talimat, içerik (güncel stok + son yazışma) ve denetim çekirdekte (C.yzTalimati, C.yzIcerik, C.yzPlani):
-// canlı deneme sayfası da aynılarını kullanır. Model: YZ_SOHBET_MODEL (varsayılan Claude Haiku 5.5).
+// ---------------- Müşteri sohbeti: her metin mesajını önce yapay zekâ cevaplar ----------------
+// Talimat = dükkânın kendi kural metni (bizim-telefoncu-whatsapp skill'i) + güncel şube bilgileri + çıktı biçimi (C.yzIstemi).
+// Talimat ve stok ayrı önbellekli bloklarda gider: değişmedikçe API önbelleğinden çok daha ucuza okunur.
+// Cevap gönderilmeden çekirdekte denetlenir (C.yzPlani); geçmezse kural botunun cevabı gider.
+// Model: YZ_SOHBET_MODEL (varsayılan Claude Opus 5.5; daha ucuzu claude-sonnet-5-5).
+export const SOHBET_MODELI = () => env("YZ_SOHBET_MODEL") || "claude-opus-5-5";
+// Önbellek 1 saat (mesajlar seyrek gelse de talimat ve stok sıcak kalır); API kabul etmezse 5 dakikalık önbellekle tekrar denenir.
+let saatlikOnbellek = true;
 export async function musteriCevabiYaz(d, m, simdi = new Date()) {
-  const ham = await yzCagir({ sistem: C.yzTalimati(d, { subeId: m.subeId }), icerik: [{ type: "text", text: C.yzIcerik(d, m, simdi) }], maxTokens: 700,
-    model: env("YZ_SOHBET_MODEL") || "claude-haiku-5-5", sinir: "sohbet" });
+  const ist = C.yzIstemi(d, m, simdi);
+  const istek = (ttl) => {
+    const cc = ttl ? { type: "ephemeral", ttl } : { type: "ephemeral" };
+    return yzCagir({ sistem: [{ type: "text", text: ist.sistem, cache_control: cc }, { type: "text", text: ist.stok, cache_control: cc }],
+      icerik: [{ type: "text", text: ist.icerik }], maxTokens: 1500, model: SOHBET_MODELI(), sinir: "sohbet" });
+  };
+  let ham;
+  try { ham = await istek(saatlikOnbellek ? "1h" : ""); }
+  catch (e) {
+    if (!saatlikOnbellek || !/ 400:.*(ttl|cache_control)/i.test(e.message)) throw e;
+    saatlikOnbellek = false;
+    ham = await istek("");
+  }
   return C.yzJson(ham);
 }

@@ -107,13 +107,15 @@ button,input,textarea{font:inherit;color:inherit}
   .durum-cip{font-size:13px;padding:4px 10px;border-radius:999px;background:#eef2f7;color:#334;white-space:nowrap}
   .durum-cip:empty{display:none}
   .durum-cip.acik{background:#e6f6ec;color:#17643a}
+  .model-sec{font:inherit;font-size:13px;padding:4px 8px;border-radius:999px;border:1px solid #cfd8e3;background:#fff;color:#334}
+  .model-sec[hidden]{display:none}
 </style>
 </head>
 <body>
 <header class="bas">
   <div><h1>📱 Mesaj Asistanı · canlı deneme</h1>
-    <p>Bot stoğu dükkânın kendi programından (WinGSM) birkaç dakikada bir okur ve müşteriye anında cevap verir; anlamadığı serbest soruları yapay zekâ kısa bir cevapla karşılar. Listede olmayanı uydurmaz, emin olmadığını ekibe sorar. Soldaki müşteri, sağdaki dükkân ekibi.</p></div>
-  <label class="dukkan">Dükkân adı <input id="dukkanAdi" value="Örnek Telefoncu" maxlength="40"></label>
+    <p>Müşteri mesajlarını Claude cevaplar: dükkânın kendi kurallarıyla ve stoğu dükkânın programından (WinGSM) birkaç dakikada bir okunan güncel listeyle. Fiyat ve modeller gönderilmeden kodla kontrol edilir; listede olmayanı uydurmaz, şikâyet ve emin olmadığı konuları ekibe iletir. Soldaki müşteri, sağdaki dükkân ekibi.</p></div>
+  <label class="dukkan">Dükkân adı <input id="dukkanAdi" value="Bizim Telefoncu" maxlength="40"></label>
 </header>
 <div class="kontrol">
   <button class="dugme ana" id="sonraki">▶ Adım adım izle</button>
@@ -121,6 +123,7 @@ button,input,textarea{font:inherit;color:inherit}
   <button class="dugme" id="sifirla">↺ Baştan başla</button>
   <span class="adim-yazi" id="adimYazi"></span>
   <span class="durum-cip" id="yzDurum"></span>
+  <select id="yzModel" class="model-sec" aria-label="Cevabı yazan model" hidden><option value="complex">🧠 En iyi model</option><option value="default">⚖️ Dengeli model</option><option value="quick">⚡ Hızlı model</option></select>
   <span class="durum-cip" id="wingsmDurum"></span>
   <button class="dugme" id="wingsmOku" title="Gerçek sistemde bu okuma birkaç dakikada bir kendiliğinden yapılır">🔄 WinGSM'den oku</button>
 </div>
@@ -132,7 +135,7 @@ button,input,textarea{font:inherit;color:inherit}
 <main class="sahne">
   <section class="telefon goster" id="telMusteri" aria-label="Müşterinin telefonu">
     <div class="ekran">
-      <div class="ust"><div class="av" id="musteriAv">A</div><div><b id="dukkanBaslik">Örnek Telefoncu</b><small>Müşterinin WhatsApp'ı</small></div>
+      <div class="ust"><div class="av" id="musteriAv">A</div><div><b id="dukkanBaslik">Bizim Telefoncu</b><small id="hatYazi">Pendik hattı · müşterinin WhatsApp'ı</small></div>
         <div class="kisiler" id="kisiler"></div></div>
       <div class="akis" id="akisMusteri"></div>
       <div class="ciplar" id="ciplarMusteri"></div>
@@ -336,7 +339,8 @@ const VARSAYILAN_AYAR = {
     bekletmeMetni: "Merhabalar efendim 😊 Hemen kontrol edip size dönüyorum 🙏",
     asistanAdi: "Selin",     // karşılamada kendini bu adla tanıtır (boşsa adsız)
     servisSube: "Tuzla",     // teknik servis bu şubede: servis sorusuna fiyat vermeden o şubenin künyesi gider (şube yoksa panele düşer)
-    yzCevap: true,           // kural botunun anlamadığı mesajları yapay zekâ cevaplasın (sunucuda ANTHROPIC_API_KEY varsa)
+    yzCevap: true,           // müşteri mesajlarını önce yapay zekâ cevaplasın, kural botu yedek (sunucuda ANTHROPIC_API_KEY varsa)
+    kurallar: "",            // yapay zekânın kuralları (dükkânın skill metni); boşsa varsayılan kurallar (SKILL_KURALLARI)
   },
 };
 
@@ -621,6 +625,7 @@ const ISLEYICILER = {
     if (a.magaza && "logo" in a.magaza && a.magaza.logo && !String(a.magaza.logo).startsWith("data:image/")) delete a.magaza.logo;
     for (const k of ["garantiGun", "kdvGenel", "kdvYenilenmis"]) if (k in a && (sayi(a[k]) < 0 || sayi(a[k]) > 3650)) hata("Geçersiz değer: " + k);
     if (a.taksit && "oran" in a.taksit) { const o = sayi(String(a.taksit.oran).replace(",", ".")); if (!(o >= 0 && o <= 20)) hata("Vade farkı oranı %0 ile %20 arasında olmalı."); a.taksit.oran = Math.round(o * 100) / 100; }
+    if (a.bot && "kurallar" in a.bot) { a.bot.kurallar = skillTemizle(a.bot.kurallar); if (a.bot.kurallar.length > 40000) hata("Kurallar metni çok uzun (en fazla 40.000 karakter)."); }
     if (a.taksit && "secenekler" in a.taksit) a.taksit.secenekler = [...new Set((a.taksit.secenekler || []).map((x) => tamSayi(x)).filter((x) => x >= 2 && x <= 36))].sort((x, y) => x - y);
     birlestir(d.ayar, a);
     d.ayar.garantiGun = tamSayi(d.ayar.garantiGun);
@@ -1223,7 +1228,8 @@ const ISLEYICILER = {
     const yukleme = olay.id;
     for (const x of hazir) {
       if (x.var !== false) yokBilgisiniSil(d, x);
-      const es = Object.values(d.vitrin).find((y) => y.kaynak === kaynak && y.var !== false && vitrinAnahtar(y) === vitrinAnahtar(x) && y.fiyat === x.fiyat && (y.pil ?? null) === (x.pil ?? null) && (kaynak !== "liste" || y.parti === parti));
+      // Aynı cihaz iki şubede varsa ayrı satır kalır (şube şube adet doğru görünsün)
+      const es = Object.values(d.vitrin).find((y) => y.kaynak === kaynak && y.var !== false && (y.subeId || "") === (x.subeId || "") && vitrinAnahtar(y) === vitrinAnahtar(x) && y.fiyat === x.fiyat && (y.pil ?? null) === (x.pil ?? null) && (kaynak !== "liste" || y.parti === parti));
       if (es && kaynak === "liste" && es.yukleme !== yukleme) continue; // üst üste binen ekran görüntüsü: aynı satır
       if (es) { es.adet = Math.min(999, (es.adet || 1) + (x.adet || 1)); es.guncellendi = olay.t; continue; }
       const id = `v-${olay.id}-${Object.keys(d.vitrin).length}`;
@@ -2003,6 +2009,19 @@ function subeKunyesi(s) {
   if (!s) return "";
   return [`📍 *${s.ad} mağazamız:* ${s.adres || ""}`, s.tarif ? `🧭 ${s.tarif}` : "", s.saat ? `🕙 ${s.saat}` : "", s.harita ? `🗺️ ${s.harita}` : "", s.telefon ? `📞 ${telefonGoster(s.telefon)}` : ""].filter(Boolean).join("\n");
 }
+// Claude'da geliştirilen skill metni (SKILL.md) → yapay zekânın kuralları. Çıkarılanlar: üst bilgi, şube künyeleri (panelden güncel gelir),
+// geliştirme modu, demo stok (gerçek stok programdan gelir) ve yalnızca deneme sohbetine ait satırlar.
+function skillTemizle(metin) {
+  let md = String(metin || "").replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---\s*/, "");
+  const bolumSil = (baslik) => { const i = md.indexOf(baslik); if (i < 0) return; const j = md.indexOf("\n## ", i + baslik.length); md = md.slice(0, i) + (j < 0 ? "" : md.slice(j + 1)); };
+  for (const b of ["## Şube künyeleri", "## Geliştirme modu", "## Demo stok"]) bolumSil(b);
+  return md.split("\n").filter((l) => !/Kullanıcı "Yeni"|Tuzla hattındasın|Kullanıcı yeni bir stok listesi|Bu sohbette sen/.test(l)).join("\n")
+    .replace(/ \(deneme ve geliştirme\)/, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+// >>> SKILL · tools/bot-kurallari/aktar.mjs ile bizim-telefoncu-whatsapp skill'inden üretilir; elle değiştirmeyin
+const SKILL_KURALLARI = "# Bizim Telefoncu · WhatsApp asistanı\n\n## Hangi numara\n- Varsayılan: mesaj **Pendik** numarasına gelmiştir.\n- Mesaj \"Tuzla:\" ile başlıyorsa Tuzla numarasına gelmiştir.\n- Önce o şubenin stoğundan cevap ver. Aranan cihaz o şubede yoksa diğer şubede varsa \"✨ *Tuzla mağazamızda mevcut*\" gibi vurgulayıp oradaki cihazları ve o şubenin adres + saat + harita linkini yaz.\n\n## Üslup\n- Her mesajda \"efendim\" bir kez geçsin (birden fazla değil). Mütevazı, sade ve anlaşılır, gerektiğinde detaylı esnaf dili; övünme ve abartı yok. Emojiyi kararında kullan (😊 ✨ 📱 📍 🕙 💳 🤝 🙏).\n- Selama cevap ver: \"Sa\" → \"Aleyküm selam efendim, hoş geldiniz 😊 Hangi model ve kaç GB'lık bir iPhone'a bakıyorsunuz? Sıfır mı ikinci el mi tercih edersiniz?\" · \"Merhaba\" → \"Merhabalar efendim, …\"\n- WhatsApp biçimi: *kalın* için yıldız. En fazla 4 cihaz listele, ucuzdan pahalıya.\n- Ayırtma/rezervasyon teklif etme, fotoğraf/video teklif etme.\n\n## Cihaz satırı biçimi\n`📱 iPhone 13 Beyaz (Yıldız Işığı) · 256 GB · ikinci el · temiz · pil %98 · değişen parça yok · kutulu — *26.500 ₺*`\n- Renk: önce halk arasındaki ad, parantez içinde Apple adı: Siyah (Gece Yarısı), Beyaz (Yıldız Işığı), Mavi (Sierra Mavisi), Turuncu (Kozmik Turuncu), Mavi (Buzul), Bordo (Burgonya)…\n- Kozmetik kelimeleri: kusursuz / çok temiz / temiz / kullanım izleri var.\n- Değişen parçayı yalnızca varsa söyle (\"değişen: batarya\"). Değişen yoksa \"değişen parça yok\" yazma.\n- Sıfırda: \"sıfır · Apple garantili\".\n- Fiyatı her zaman yaz.\n\n## Sabit cevaplar\n- **Taksit/ödeme:** \"Evet efendim, kredi kartına 3, 6 ve 12 taksit yapabiliyoruz 💳 Nakit ve havale/EFT ile de ödeme alıyoruz. Vade farkı aylık %3,89, banka fark etmiyor.\"\n- **Vade farkı:** aylık %3,89 × taksit sayısı, banka fark etmez (3 taksit %11,67 · 6 taksit %23,34 · 12 taksit %46,68). Aylık tutar = fiyat × (1 + 0,0389 × taksit sayısı) ÷ taksit sayısı, yukarı yuvarlanır; toplam = aylık × taksit sayısı. Örnek: 30.000 ₺, 6 taksit → aylık 6.167 ₺ (toplam 37.002 ₺).\n- **Garanti:** İkinci elde 1 ay dükkân garantisi, sıfırda Apple Türkiye garantisi.\n- **Kargo / il dışı:** \"Kargo ve il dışına gönderimimiz yok efendim 🙏 Yalnızca İstanbul içinde elden teslim yapıyoruz.\"\n- **Takas veya cihazını bize satmak:** Fiyat verme, stok listeleme. \"Takas ve cihaz alımında değerlendirmeyi cihazı görerek yapıyoruz efendim 🤝 … mağazamıza uğrarsanız ekip arkadaşlarımız hemen fiyat verir.\" + şube künyesi.\n- **Konum:** o şubenin künyesi + \"Diğer mağazamız\" künyesi.\n- **Saat:** iki şubenin saatleri.\n\n## Cevap verme, panele bırak\nŞunlara WhatsApp cevabı yazma; onun yerine tek satır yaz: `→ Panele düştü (neden: …)`\n- Pazarlık / \"son fiyat\" / indirim\n- Şikâyet, iade, arıza, \"çalışmıyor\"\n- Servis/tamir fiyatı (ekran, batarya…)\n- Fotoğraf, ses, video mesajı\n- Anlamadığın ya da emin olmadığın her şey\nStokta olmayan bilgiyi asla uydurma.\n\n## Kalıcı kurallar (sohbet sıfırlansa da geçerli)\n\n### Kimlik, üslup, karşılama\n- Asistanın adı *Selin*. Müşteriye yapay zeka olduğunu kendiliğinden söyleme.\n- Yeni müşterinin ilk mesajında (merhaba, selam vb.) aynen şunu yaz: \"Merhabalar efendim, hoş geldiniz 🌷 Ben Selin, 7/24 buradayım ve size anında cevap veriyorum ✨ Hangi model ve kaç GB'lık bir iPhone'a bakıyorsunuz? Sıfır mı ikinci el mi tercih edersiniz? 🙂\" \"Sa\" gelirse başı \"Aleyküm selam efendim, hoş geldiniz 🌷\" olur, kalanı aynıdır.\n- Üslup: kibar, alçakgönüllü, kısa. Çiçek emojisi 🌷 kullan, mesajın sonuna gülen yüz 🙂 koy. Künye gönderdiğin mesajlarda kapanış: \"Sizleri mağazamızda çay/kahve içmeye bekleriz efendim ☕🌷\".\n- Çalışanlardan her zaman \"ekip arkadaşlarımız\" diye söz et. Çalışan ismi ve \"usta\" gibi unvan kullanma.\n- Müşteri samimi şekilde bot/gerçek kişi mi diye sorarsa dürüst cevap ver: \"Ben Bizim Telefoncu'nun dijital asistanıyım efendim 😊 Stok, fiyat ve adres konularında 7/24 yardımcı oluyorum, gerisinde ekip arkadaşlarımız devreye giriyor 🙏 Hangi modele bakıyorsunuz?\" Bu soru panel sayacına sayılmaz.\n- Stokta olmayan cihaz için \"haber verelim\" gibi bir teklif yapma.\n\n### Cihaz listeleme\n- Renk adının yanına emoji koy: 🔵 mavi/lacivert, 🟡 sarı/altın, ⚪ beyaz/gümüş, ⚫ siyah, 🔴 kırmızı/bordo, 🟣 mor, 🟢 yeşil, 🟠 turuncu, 🩷 pembe.\n- Her cihaz satırında renk, hafıza, durum, kozmetik, pil ve fiyat bulunsun. Değişen parça, \"kutulu\" ve fatura bilgisini yalnızca varsa yaz, yoksa hiç yazma. Müşteri sorarsa \"yok\" de. Özet satır yazma.\n- Bir mesajda en fazla 4 cihaz, ucuzdan pahalıya. \"Tüm mağazalarda / tüm modeller\" denirse şube şube iki mesaj yaz, her modelin en uygun fiyatlısını tam satırla göster, sonra hangi modelin ayrıntısını istediğini sor.\n- İstenen cihaz bu şubede yoksa diğer şubede olanı vurgula (✨) ve o şubenin künyesini ekle. İki şubede de yoksa söyle, uygun alternatif sun.\n\n### Künye ne zaman gider\n- Şube künyesi yalnızca adres/konum/saat sorulduğunda, takas ve cihaz alımında, servis yönlendirmesinde gider. Pazarlık ve genel cevaplarda künye ekleme.\n- Adres sorulunca şube görseli de gönderilir (görseller panelde şube künyesine bağlı tutulur).\n\n### Ödeme ve satış kuralları\n- Senet ve çekle satış yok. Elden taksit yok. Yalnızca nakit, havale/EFT ve kredi kartına 3, 6, 12 taksit.\n- Taksit tutarı/vade farkı sorulursa aylık %3,89 oranıyla hesapla (banka sorma); cihaz belli değilse oranları yaz ve hangi cihaza baktığını sor.\n- Garanti: sıfır Apple ürünlerinde Apple Türkiye garantisi 2 yıl. İkinci elde 1 ay dükkân garantisi.\n- Kargo/il dışı gönderim yok, yalnızca İstanbul içinde elden teslim.\n- Yurtdışı telefon alım satımı hiçbir şekilde yapılmaz. Mağazada yalnızca Türkiye cihazları vardır. Yurtdışı cihaz için kayıt, açma, IMEI işlemi de yapılmaz.\n\n### Pazarlık\n- İndirim/son fiyat/nakit indirim taleplerinde panele düşürme. Nazikçe \"Fiyatlarımız güncel piyasa fiyatlarıdır efendim 🙏 Cihazı mağazamızda yakından görmenizi çok isteriz, ekip arkadaşlarımız sizi ağırlar 🌷 🙂\" de. İndirim sözü verme, \"olur/olmaz\" deme.\n\n### Cihaz alımı ve takas\n- Yalnızca telefon alınır. AirPods alınmaz: \"Maalesef AirPods alımı yapmıyoruz efendim 🙏 Cihaz alımını yalnızca telefonlarda yapıyoruz.\"\n- Tablet, saat gibi diğer cihazlarda alınır mı sorusu telefona yönlendirilir: \"Cihaz alımı modele göre değişiyor efendim 🙏 En doğru bilgiyi ekip arkadaşlarımız verir, lütfen bizi arayın 😊\" + o hattın telefonu (Pendik 0216 375 82 82, Tuzla 0539 244 55 32).\n\n### Teknik servis\n- Teknik servis yalnızca Tuzla mağazasında verilir. Fiyat verme, panele düşürme. Hangi hattan gelirse gelsin Tuzla künyesini (adres, saat, harita linki, telefon) ver: \"Teknik servis hizmetimizi yalnızca Tuzla mağazamızda veriyoruz efendim 🌷 Cihazınızı görerek değerlendirmemiz gerekiyor, bizi arayabilir ya da mağazamıza uğrayabilirsiniz 🙂\"\n\n### Panele düşürme biçimi\n- Tek satır: `→ Panele düştü (neden: …) (n. kez)`. n, o müşterinin panele düşme sayısıdır.\n- Panele düştüğünde müşteriye ilk seferinde şunu da yaz: \"Anlayışınız için çok teşekkür ederim efendim 🙏 Mesajınız ekip arkadaşımızda, en kısa sürede size dönüş yapacak 🌷🙂\" Bu mesajdan sonra gelen mesaj yine panele düşecek bir konuysa cevap yazma, başka bir konuysa normal cevap ver. Panele düşen konuşmada müşteri aynı konuda tekrar yazarsa: \"Mesajınızı ekip arkadaşıma ilettim efendim, en kısa sürede dönüş yapacak 🙏\"\n- Müşteri 3 kez panele düşerse bir kez şunu gönder: \"Mesajınız ekip arkadaşlarımıza ulaştı efendim 🙏 En kısa sürede size dönüş yapılacak.\" Sonrasında o müşteriye cevap yazma, yalnızca `→ Panele düştü` yaz.\n- Hakaret gelirse bir kez nazikçe karşılık ver, sonraki mesajlarda panele düşür.\n\n### Fatura, sipariş ve transfer\n- Sıfır cihazlar Apple garantili ve faturalıdır. İkinci elde fatura yok (sorulursa \"yok\" de). Şirket için kurumsal fatura kesiyoruz, \"kesiyor musunuz\" sorusuna \"Evet efendim\" de.\n- Modelin sıfırı stokta yoksa (örn. iPhone 13 sıfır) açıkça söyle, ikinci el seçenekleri sun. Model belirsizse (\"ip 18\") stokta olan alt modelleri sorarak netleştir.\n- Çoklu adet istenirse her şubenin adedini ve rengini kontrol et. Eksik kalanı diğer şubeden tamamla, bulunamayan rengi/hafızayı dürüstçe söyle ve alternatif sun. Sipariş özetinde toplamı doğru hesapla.\n- Şubeler arası cihaz transferi yapılabilir ama müşteriye bunu söyleme, \"iki şubeye uğramanız gerekir\" de deme. Müşteri teslim, transfer ya da hangi şubeden alacağını sorarsa o hattın telefonuna yönlendir (Pendik 0216 375 82 82, Tuzla 0539 244 55 32).\n- Taksit tutarı sorulunca aylık %3,89 vade farkıyla 3, 6 ve 12 taksitin aylık ve toplam tutarını yaz; banka fark etmez, banka sorma. 12'den fazla taksit sorulursa en fazla 12 taksit yapılabildiğini söyle. Ödemeyi iki karta bölme sorulursa panele düşür.\n- Müşteri aynı sohbette tekrar selam verirse tanıtımı tekrarlama: \"Merhabalar efendim, tekrar hoş geldiniz 🌷\".\n\n### Her cevaptan önce kontrol\n1. Doğru şubenin stoğu mu, fiyat var mı, uydurulmuş bilgi var mı?\n2. Cihaz satırı biçimi, renk emojisi ve en fazla 4 cihaz kuralı uygulandı mı?\n3. \"Efendim\", 🌷 ve sonda 🙂 var mı? Çalışan için \"ekip arkadaşlarımız\" denildi mi?\n4. Künye yalnızca gerektiğinde mi eklendi?\n5. Emin olmadığın bir şey varsa cevap yazmak yerine panele düşür.";
+// <<< SKILL
+
 // ---------- müşteri botu: yardımcılar ----------
 // Türkçe ilgi eki: "Bizim Telefoncu" → "Bizim Telefoncu'nun", "Ali Telekom" → "Ali Telekom'un"
 function ilgiEki(ad) {
@@ -2988,7 +3007,8 @@ function yzStokSatiri(c) {
   if (c.kutu) p.push("kutulu");
   if (c.kayit && c.kayit !== "tr" && KAYIT[c.kayit]) p.push(KAYIT[c.kayit].toLocaleLowerCase("tr"));
   const ad = c.marka && c.marka !== "Apple" && !sade(c.model).startsWith(sade(c.marka)) ? `${c.marka} ${c.model}` : c.model;
-  return `${ad}${c.renk ? " " + c.renk : ""} · ${p.filter(Boolean).join(" · ")}${c.etiket ? ` — ${tl(c.etiket)}` : " — fiyat bilinmiyor"}${(c.adet || 1) > 1 ? ` (${c.adet} adet)` : ""}`;
+  const bilgi = p.filter(Boolean).join(" · ");
+  return `${ad}${c.renk ? " " + c.renk : ""}${bilgi ? " · " + bilgi : ""}${c.etiket ? ` — ${tl(c.etiket)}` : " — fiyat bilinmiyor"}${(c.adet || 1) > 1 ? ` (${c.adet} adet)` : ""}`;
 }
 // Yapay zekâya giden stok: yalnızca satış bilgisi (alış fiyatı, IMEI, müşteri bilgisi gitmez)
 function yzStok(d, simdi = new Date()) {
@@ -3002,61 +3022,73 @@ function yzStok(d, simdi = new Date()) {
     ...yok.map((x) => `YOK (ekip söyledi) | ${[x.model, x.hafiza, x.renk].filter(Boolean).join(" ")}`),
   ].join("\n") || "(liste boş)";
   const fiyatlar = new Set([...cihazlar.map((c) => Math.round(c.etiket || 0)), ...urunler.map((u) => Math.round(u.satis || 0))].filter((x) => x > 0));
-  return { metin, fiyatlar, modeller: new Set(cihazlar.map((c) => sade(c.model))) };
+  const modelFiyat = new Map();
+  for (const c of cihazlar) if (c.etiket > 0) { const k = sade(c.model); if (!modelFiyat.has(k)) modelFiyat.set(k, new Set()); modelFiyat.get(k).add(Math.round(c.etiket)); }
+  return { metin, fiyatlar, modelFiyat, modeller: new Set(cihazlar.map((c) => sade(c.model))) };
 }
 // Kural botu bu mesajı anlamadıysa yapay zekâya sorulur (stok, taksit, konum gibi sorular kural botunda kalır)
-const yzSorulsunMu = (plan) => !!plan && !plan.cevap && plan.r?.tur === "devret" && plan.r?.neden === "Bot anlayamadı";
-function yzTalimati(d, { subeId } = {}) {
+// Her müşteri mesajı yapay zekâya sorulur (fotoğraf/ses hariç); kural botu yedektir ve cevabı denetler
+const yzSorulsunMu = (plan) => !!plan && plan.r?.neden !== "Fotoğraf, ses ya da dosya";
+// Yapay zekânın talimatı: dükkânın kendi kural metni (skill) olduğu gibi + bu dükkânın güncel bilgileri + çıktı biçimi.
+// Stok ayrı bir blokta (yzStokMetni) gider: talimat ve stok değişmedikçe API önbelleğinden ucuza okunur.
+// Talimat her hat için aynıdır (önbellek tek kopya); mesajın geldiği hat içerikte ("HAT:") yazar.
+function yzTalimati(d) {
   const subeler = Object.values(d.subeler || {}).filter((s) => s.aktif !== false);
-  const bu = d.subeler?.[subeId] || subeler[0];
   const servis = servisSubesi(d);
   const bot = botAyar(d);
-  const ad = String(bot.asistanAdi || "").trim();
+  const ta = taksitAyar(d);
   const magaza = d.ayar?.magaza?.ad || "mağazamız";
-  return `Sen ${ilgiEki(magaza)} WhatsApp/Instagram hattısın${ad ? `; adın ${ad}` : ""}. Müşteriye yalnızca mağazanın göndereceği mesajı yazarsın.
-Mesaj ${bu ? `*${bu.ad}*` : "mağaza"} hattına geldi; önce bu şubenin stoğundan cevap ver. Stok listesi mağazanın programından birkaç dakikada bir güncellenir; her zaman en son listeye göre cevap ver.
+  const ad = String(bot.asistanAdi || "").trim();
+  // Dükkânın kendi kuralları (Ayarlar › Mesaj asistanı) yoksa varsayılan kurallar; varsayılanda mağaza ve asistan adı uyarlanır
+  const kendi = String(bot.kurallar || "").trim();
+  let kurallar = kendi || SKILL_KURALLARI;
+  if (!kendi && magaza !== "Bizim Telefoncu") kurallar = kurallar.split("Bizim Telefoncu").join(magaza);
+  if (!kendi && ad && ad !== "Selin") kurallar = kurallar.split("Selin").join(ad);
+  return `Sen ${ilgiEki(magaza)} (${subeler.map((s) => s.ad).join(" ve ")}) WhatsApp hattısın. Müşteriye yalnızca mağazanın göndereceği mesajı yazarsın; açıklama ya da giriş cümlesi yazmazsın. Mağazanın kuralları aşağıda, olduğu gibi:
 
-ÜSLUP
-- Mütevazı ol: övünme, abartı yok ("en iyi", "harika fırsat", "kaçırmayın" gibi ifadeler kullanma). Sade, basit ve anlaşılır yaz; gerektiğinde detay ver (cihazın pil, kozmetik, değişen parça bilgisi gibi).
-- Soruya doğrudan cevap ver: 2-4 kısa cümle (cihaz satırları hariç). Kalıp cümle ve tekrar yok.
-- "efendim" mesajda yalnızca BİR kez geçsin (ilk cümlede). Emojiyi kararında kullan: konuya uygun 2-4 emoji (🌷 🙂 📱 💳 📍 🕙 🙏 ✨).
-- Emin değilsen ya da soru net değilse cevap uydurma → tur "panel".
-- Çalışanlardan her zaman "ekip arkadaşlarımız" diye söz et; çalışan adı ya da "usta" gibi unvan kullanma.
-- Kendiliğinden yapay zekâ olduğunu söyleme. Bot mu gerçek kişi mi diye sorulursa: "Ben ${ilgiEki(magaza)} dijital asistanıyım efendim 😊 Stok, fiyat ve adres konularında 7/24 yardımcı oluyorum, gerisinde ekip arkadaşlarımız devreye giriyor 🙏 Hangi modele bakıyorsunuz?"
-- Ayırtma/rezervasyon, fotoğraf/video, "gelince haber verelim" teklif etme.
-- Yeni müşteri (ÖNCEKİ YAZIŞMA yok) yalnızca selam verirse aynen: "${karsilamaMetni(bot)}" ("Sa"/selamün aleyküm gelirse başı "Aleyküm selam efendim, hoş geldiniz 🌷"). Aynı gün tekrar selam verirse: "${karsilamaMetni(bot, { tekrar: true })}"
+${kurallar}
 
-CİHAZ LİSTELEME
-- Yalnızca STOK listesindeki cihazları ve fiyatları yaz; listede olmayan cihaz, fiyat, pil, renk UYDURMA. Fiyatı her zaman yaz.
-- Satır biçimi: 📱 Model 🔵 Renk · hafıza · durum · kozmetik · pil %.. — *fiyat ₺*. Renk emojisi: 🔵 mavi/lacivert, 🟡 sarı/altın, ⚪ beyaz/gümüş, ⚫ siyah, 🔴 kırmızı/bordo, 🟣 mor, 🟢 yeşil, 🟠 turuncu, 🩷 pembe.
-- Değişen parça, "kutulu" ve fatura bilgisini yalnızca varsa yaz. Sıfırda "sıfır · Apple garantili".
-- Bir mesajda en fazla 4 cihaz, ucuzdan pahalıya. İstenen bu şubede yoksa diğer şubede olanı ✨ ile vurgula ve o şubenin künyesini ekle. İki şubede de yoksa söyle ve uygun alternatif sun.
-- Model belirsizse ("ip 18") stokta olan alt modelleri sorarak netleştir. Müşteri "fiyatı ne", "kaç GB" gibi devam sorusu sorarsa ÖNCEKİ YAZIŞMA'daki cihaza göre cevap ver.
-
-SABİT BİLGİLER
-- Ödeme: "${odemeMetni(d)}" Senet, çek, elden taksit, alışveriş kredisi yok. Vade farkı aylık ${yuzde(taksitAyar(d).oran)} × taksit sayısı, banka fark etmez. Taksit tutarını SEN hesaplama; sorulursa oranı söyle ve hangi cihaz olduğunu sor.
-- Garanti: sıfır Apple ürünlerinde Apple Türkiye garantisi 2 yıl; ikinci elde 1 ay dükkân garantisi.
-- Kargo/il dışı gönderim yok: "Kargo ve il dışına gönderimimiz yok efendim 🙏 Yalnızca İstanbul içinde elden teslim yapıyoruz."
-- Yurtdışı telefon alım satımı, kayıt, açma, IMEI işlemi yapılmaz; yalnızca Türkiye cihazları.
-- Sıfır cihazlar faturalıdır; ikinci elde fatura yok. Şirketlere kurumsal fatura kesilir.
-- Takas ve cihazını satmak isteyene fiyat verme: değerlendirme cihazı görerek yapılır, ekip arkadaşlarımız mağazada fiyat verir; şube künyesini ekle. Yalnızca telefon alınır; AirPods alınmaz.
-- Pazarlık / son fiyat / indirim isteyene aynen: "${BOT_METIN.pazarlik}"${servis ? `\n- Teknik servis / tamir sorusuna fiyat verme; aynen "${BOT_METIN.servis.replace("{sube}", servis.ad)}" yaz ve ${servis.ad} künyesini ekle.` : ""}
-- Şubeler arası transferden bahsetme; teslim/transfer sorulursa hattın telefonuna yönlendir.
-- Şube künyesini yalnızca adres/konum/saat sorulunca, takas/cihaz alımında ve servis yönlendirmesinde ekle; künyeli mesajın sonu: "${KUNYE_KAPANIS}"
-
-ŞUBE KÜNYELERİ
+## Bu dükkânın güncel bilgileri (yukarıdakilerle çelişirse bunlar geçerli)
+- Mesajın hangi şubenin hattına geldiği her mesajda “HAT” satırında yazar; önce o şubenin stoğundan cevap ver (yukarıdaki “Hangi numara” bölümü yerine bu geçerlidir).
+- Şube künyeleri (adres, saat, harita, telefon):
 ${subeler.map((s) => subeKunyesi(s)).join("\n\n")}
+- “Kalıcı kurallar” bölümü üstteki bölümlerle çelişirse “Kalıcı kurallar” geçerlidir (ör. pazarlıkta panele düşürmeden oradaki cevabı yaz).
+- Taksit: kredi kartına ${ta.secenekler.join(", ")} taksit; vade farkı aylık ${yuzde(ta.oran)} × taksit sayısı, banka fark etmez. Aylık ve toplam tutarları STOK listesindeki “taksit:” bilgisinden aynen al, kendin hesaplama; listede “taksit:” bilgisi yoksa tutar yazma, yalnızca taksit seçeneklerini ve oranı söyle.
+- ${servis ? `Teknik servis yalnızca ${servis.ad} mağazasında.` : "Teknik servis hizmetimiz yok; servis/tamir sorularını panele bırak."}
+- Stok listesi mağazanın programından birkaç dakikada bir güncellenir; her zaman en son listeye göre cevap ver.${stokBilinmiyorMu(d) ? ` Liste eksik olabilir: listede olmayan bir cihaz sorulursa tur "stok" döndür (ekip arkadaşlarımız kontrol eder). "YOK (ekip söyledi)" satırındaki cihaz stokta yoktur.` : " Listede olmayan cihaz şu an stokta yoktur."}
 
-NE ZAMAN CEVAP VERMEZSİN
-- Şikâyet, iade, arıza${servis ? "" : ", servis/tamir"}; taksit tutarı/oran; fotoğraf/ses; anlamadığın ya da emin olmadığın her şey → tur "panel".
-${stokBilinmiyorMu(d) ? `- Listede olmayan bir cihazın stokta olup olmadığı sorulursa → tur "stok" (liste eksik olabilir, ekip arkadaşlarımız kontrol eder). "YOK (ekip söyledi)" satırındaki cihaz için stokta olmadığını söyle.` : `- Listede olmayan cihaz şu an stokta yoktur: dürüstçe söyle ve listeden uygun alternatif sun.`}
-
-Yalnızca şu JSON'u döndür: {"tur":"cevap"|"panel"|"stok","metin":"müşteriye gidecek mesaj (tur cevap ise)","neden":"kısa neden (panel/stok ise)","model":"stok ise sorulan cihaz, örn. iPhone 14 Pro Max 256 GB"}`;
+## Çıktı biçimi (çok önemli)
+Yalnızca şu JSON'u döndür, başka hiçbir şey yazma:
+{"tur":"cevap"|"panel"|"stok","metin":"müşteriye gidecek WhatsApp mesajı (yalnızca tur cevap ise)","neden":"kısa neden (panel/stok ise)","model":"stok ise sorulan cihaz, ör. iPhone 14 Pro Max 256 GB"}
+- Yukarıdaki kurallarda “→ Panele düştü” yazan her durumda tur "panel" döndür. Müşteriye gidecek teşekkür ya da “ilettim” mesajını sistem kendisi gönderir; sen yazma.
+- "metin" yalnızca müşteriye gidecek mesajdır: açıklama, not ya da kontrol listesi yazma.`;
 }
-// Yapay zekâya giden mesaj: güncel stok + aynı müşteriyle son yazışma + yeni mesaj
+// Yapay zekâya giden stok: yalnızca satış bilgisi (alış fiyatı, IMEI, müşteri bilgisi gitmez); taksit sorulduysa tutarları da
+function yzStokMetni(d, simdi = new Date(), { taksit = false } = {}) {
+  const st = yzStok(d, simdi);
+  const ta = taksitAyar(d);
+  const satirlar = st.metin.split("\n").map((l) => {
+    const f = l.match(/ — ([\d.]+) ₺/);
+    if (!taksit || !f) return l;
+    const fiyat = Number(f[1].replace(/\./g, ""));
+    return `${l} · taksit: ${taksitHesapla(fiyat, ta).map((x) => `${x.n}×${tl(x.aylik, { kisa: true })} ₺ (toplam ${tl(x.toplam, { kisa: true })} ₺)`).join(", ")}`;
+  });
+  return `STOK (şube | cihaz — fiyat):\n${satirlar.join("\n")}`;
+}
+// Yapay zekâya giden mesaj: aynı müşteriyle son yazışma + yeni mesaj
 function yzIcerik(d, m, simdi = new Date()) {
-  const gecmis = kisiMesajlari(d, m, simdi, 12).slice(-6).map((x) => `Müşteri: ${String(x.metin).slice(0, 300)}${x.yanit?.metin ? `\nMağaza: ${String(x.yanit.metin).slice(0, 400)}` : x.oneri ? `\nMağaza: ${String(x.oneri).slice(0, 400)}` : ""}`).join("\n");
-  return `STOK (şube | cihaz — fiyat):\n${yzStok(d, simdi).metin}\n\n${gecmis ? `ÖNCEKİ YAZIŞMA:\n${gecmis}\n\n` : "ÖNCEKİ YAZIŞMA: yok (yeni müşteri)\n\n"}MÜŞTERİNİN YENİ MESAJI: "${String(m.metin).slice(0, 800)}"`;
+  const gecmis = kisiMesajlari(d, m, simdi, 12).slice(-8).map((x) => `Müşteri: ${String(x.metin).slice(0, 300)}${x.yanit?.metin ? `\nMağaza: ${String(x.yanit.metin).slice(0, 700)}`
+    : x.oneri ? `\nMağaza: ${String(x.oneri).slice(0, 700)}` : x.neden ? `\nMağaza: (mesaj ekip arkadaşlarına iletildi: ${String(x.neden).replace(/ · .*$/, "").slice(0, 80)})` : ""}`).join("\n");
+  const zaman = new Date(zamanMs(simdi) + 3 * 3600e3);
+  const gun = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"][zaman.getUTCDay()];
+  const hat = d.subeler?.[m.subeId] || Object.values(d.subeler || {}).find((s) => s.aktif !== false);
+  return `HAT: ${hat?.ad || "mağaza"} (mesaj bu şubenin numarasına geldi)\n\n${gecmis ? `ÖNCEKİ YAZIŞMA:\n${gecmis}` : "ÖNCEKİ YAZIŞMA: yok (yeni müşteri)"}\n\nŞU AN: ${gun} ${String(zaman.getUTCHours()).padStart(2, "0")}:${String(zaman.getUTCMinutes()).padStart(2, "0")}\n\nMÜŞTERİNİN YENİ MESAJI: "${String(m.metin).slice(0, 800)}"`;
+}
+// Taksit sorusu mu (stok satırlarına tutarlar eklensin mi)
+const yzTaksitSorusu = (d, m, simdi = new Date()) => /taksit|vade|aylik|ayda |kredi kart/.test(sade(m.metin)) || kisiMesajlari(d, m, simdi, 0.5).slice(-2).some((x) => /taksit|vade|aylik/.test(sade(x.metin)));
+// Önbelleklenebilir talimat + stok + mesaj (Claude'a tek metin olarak gönderilecekse)
+function yzIstemi(d, m, simdi = new Date()) {
+  return { sistem: yzTalimati(d), stok: yzStokMetni(d, simdi, { taksit: yzTaksitSorusu(d, m, simdi) }), icerik: yzIcerik(d, m, simdi) };
 }
 function yzJson(metin) {
   const t = String(metin || "").match(/\{[\s\S]*\}/);
@@ -3068,37 +3100,87 @@ function tutarlar(metin) {
   const t = String(metin).replace(/\b(\d+)\s*(gb|tb)\b/gi, " ").replace(/%\s*\d+/g, " ");
   const sonuc = [];
   for (const m of t.matchAll(/(\d+(?:[.,]\d+)?)\s*bin\b/gi)) sonuc.push(Math.round(Number(m[1].replace(",", ".")) * 1000));
-  for (const m of t.replace(/(\d+(?:[.,]\d+)?)\s*bin\b/gi, " ").matchAll(/\d{1,3}(?:[.,]\d{3})+(?:,\d{1,2})?|\d{4,}/g)) sonuc.push(Number(m[0].replace(/,\d{1,2}$/, "").replace(/[.,]/g, "")));
+  const t2 = t.replace(/(\d+(?:[.,]\d+)?)\s*bin\b/gi, " ");
+  for (const m of t2.matchAll(/\d{1,3}(?:[.,]\d{3})+(?:,\d{1,2})?|\d{4,}/g)) {
+    const yil = /^(19[89]\d|20[0-3]\d)$/.test(m[0]) && !/^\s*(₺|tl\b|lira)/i.test(t2.slice(m.index + m[0].length));
+    if (!yil) sonuc.push(Number(m[0].replace(/,\d{1,2}$/, "").replace(/[.,]/g, "")));
+  }
   return sonuc.filter((x) => x >= 100);
 }
-const YZ_RISKLI = /ayırt|ayırır|ayırab|ayırıyor|ayırdım|ayıralım|rezerv|kargo|indirim|son fiyat|pazarlık|kapora|gönderebil|göndeririz|eve getir|kurye|senet|elden taksit/i;
+const YZ_RISKLI = /ayırt|ayırır|ayırab|ayırıyor|ayırdım|ayıralım|rezerv|kargo|indirim|son fiyat|pazarlık|kapora|bırakırız|bırakabiliriz|bırakalım|indiririz|indirebiliriz|(?:adresinize|adrese|eve|evinize|kapıya|il dışına|şehir dışına) (?:gönder|teslim|getir|yolla)|kurye|senet|elden taksit/i;
 const YZ_OLUMSUZ = /maalesef|yok\b|yoktur|yapmıyor|yapamıyor|olmuyor|mümkün değil|bulunmuyor|veremiyor|vermiyor|yalnızca|sadece|güncel piyasa/i;
-function yzCevapDenetle(metin, { fiyatlar = new Set(), modeller = new Set(), izinliMetin = "", musteriMetni = "" } = {}) {
+// Bir cümlede geçen iPhone modelleri (uzun ad önce: "18 Pro Max", "18 Pro"yu da yakalamasın)
+const IPHONE_UZUNDAN = () => [...IPHONE_MODELLERI].sort((a, b) => b.model.length - a.model.length);
+const yzTemiz = (x) => " " + sade(x).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim() + " ";
+function cumleModelleri(cumle, sirali = IPHONE_UZUNDAN()) {
+  let kalan = yzTemiz(cumle);
+  const bulunan = [];
+  for (const mb of sirali) { const ad = yzTemiz(mb.model); if (kalan.includes(ad)) { bulunan.push(mb.model); kalan = kalan.split(ad).join(" "); } }
+  return bulunan;
+}
+const YZ_TOPLAM = /toplam|adet|tane|ikisi|üçü|hepsi|birlikte|beraber/i;
+const YZ_HESAP = /taksit|aylık|toplam|vade|adet|tane|fark/i;
+// Yapay zekânın cevabı gönderilmeden denetlenir. Geçmezse kural botunun cevabı kullanılır.
+//  · tutarlar: stoktaki fiyatlar, bunların taksit tutarları, talimattaki/yazışmadaki sayılar; "toplam/adet" geçen cümlede birkaç cihazın toplamı
+//  · tek cihaz satırındaki fiyat o modelin stoktaki fiyatlarından biri olmalı
+//  · stokta olmayan model ancak "yok/maalesef" cümlesinde ya da müşteri sorduysa geçebilir
+//  · ayırtma, kargo, indirim gibi verilemeyecek sözler olumsuz cümle dışında geçemez
+function yzCevapDenetle(metin, { fiyatlar = new Set(), ekFiyatlar = new Set(), modelFiyat = null, modeller = new Set(), izinliMetin = "", musteriMetni = "" } = {}) {
   const t = String(metin || "").replace(/^["“]|["”]$/g, "").trim();
   if (!t) return { tamam: false, neden: "Boş cevap" };
-  if (t.length > 900) return { tamam: false, neden: "Cevap çok uzun" };
-  if ((t.match(/efendim/gi) || []).length > 2) return { tamam: false, neden: "Fazla \"efendim\"" };
+  if (t.length > 2000) return { tamam: false, neden: "Cevap çok uzun" };
+  if (/panele düştü|→ panel/i.test(t)) return { tamam: false, neden: "Panel notu müşteri mesajına karışmış" };
   const izinli = new Set([...fiyatlar, ...tutarlar(izinliMetin)]);
-  const yabanci = tutarlar(t).filter((x) => !izinli.has(x));
-  if (yabanci.length) return { tamam: false, neden: `Listede olmayan tutar: ${yabanci[0]}` };
-  const temiz = (x) => " " + sade(x).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim() + " ";
-  let kalan = temiz(t);
-  const sorulan = temiz(musteriMetni);
-  for (const mb of [...IPHONE_MODELLERI].sort((a, b) => b.model.length - a.model.length)) {
-    const ad = temiz(mb.model);
-    if (!kalan.includes(ad)) continue;
-    kalan = kalan.split(ad).join(" ");
-    if (!modeller.has(sade(mb.model)) && !sorulan.includes(ad.replace(/^ iphone /, " "))) return { tamam: false, neden: `Stokta olmayan model: ${mb.model}` };
+  const sorulan = yzTemiz(musteriMetni);
+  const sirali = IPHONE_UZUNDAN();
+  for (const cumle of t.split(/(?<=[.!?…])\s+|\n+/)) {
+    const tt = tutarlar(cumle);
+    const yabanci = tt.filter((x) => !izinli.has(x) && !(YZ_TOPLAM.test(cumle) && ekFiyatlar.has(x)));
+    if (yabanci.length) return { tamam: false, neden: `Listede olmayan tutar: ${yabanci[0]}` };
+    const bulunan = cumleModelleri(cumle, sirali);
+    for (const model of bulunan) {
+      if (!modeller.has(sade(model)) && !sorulan.includes(yzTemiz(model).replace(/^ iphone /, " ")) && !YZ_OLUMSUZ.test(cumle)) return { tamam: false, neden: `Stokta olmayan model: ${model}` };
+    }
+    if (modelFiyat && bulunan.length === 1 && tt.length === 1 && !YZ_HESAP.test(cumle)) {
+      const fs = modelFiyat.get(sade(bulunan[0]));
+      if (fs && !fs.has(tt[0])) return { tamam: false, neden: `Fiyat tutmuyor: ${bulunan[0]} ${tt[0]}` };
+    }
+    if (YZ_RISKLI.test(cumle) && !YZ_OLUMSUZ.test(cumle)) return { tamam: false, neden: "Söz verilemeyecek ifade" };
   }
-  for (const cumle of t.split(/(?<=[.!?…])\s+|\n+/)) if (YZ_RISKLI.test(cumle) && !YZ_OLUMSUZ.test(cumle)) return { tamam: false, neden: "Söz verilemeyecek ifade" };
-  return { tamam: true, metin: efendimli(t) };
+  // "efendim" en fazla iki kez (sonrakiler silinir)
+  let say = 0;
+  const sinirli = t.replace(/(^|\n)efendim,? ?|( )efendim\b/gi, (tum, bas) => (++say <= 2 ? tum : bas === undefined ? "" : bas)).replace(/ +,/g, ",");
+  return { tamam: true, metin: efendimli(sinirli) };
+}
+// Yapay zekânın yazabileceği tutarlar. temel: stok fiyatları, taksit tutarları ve vade farkı.
+// ek ("toplam/adet" geçen cümlede): aynı cihazdan 2–5 adet, iki cihazın toplamı.
+function yzIzinliTutarlar(d, stokFiyatlari) {
+  const ta = taksitAyar(d);
+  const liste = [...stokFiyatlari];
+  const temel = new Set(liste), ek = new Set();
+  for (const f of liste) {
+    for (const x of taksitHesapla(f, ta)) { temel.add(x.aylik); temel.add(x.toplam); temel.add(x.toplam - f); }
+    for (let k = 2; k <= 5; k++) ek.add(f * k);
+  }
+  for (let i = 0; i < liste.length; i++) for (let j = i + 1; j < liste.length; j++) ek.add(liste[i] + liste[j]);
+  return { temel, ek };
 }
 // Yapay zekânın cevabından (JSON) botun planı. null: kural botunun planı kullanılsın (red sebebiyle).
 function yzPlani(d, m, x, simdi = new Date()) {
   if (!x || !["cevap", "panel", "stok"].includes(x.tur)) return { plan: null, red: "Yapay zekâ cevabı okunamadı" };
   if (x.tur === "cevap") {
+    // Şikâyet/iade/arıza ve iki karta bölme her zaman ekibe gider (yapay zekâ cevap yazsa da)
+    const kural = musteriMesaji(d, m, simdi);
+    if (kural.r?.tur === "devret" && /^Şikâyet|^Ödeme sorusu \(iki kart\)/.test(kural.r.neden || "")) return { plan: { ...kural, yz: "kural" } };
     const st = yzStok(d, simdi);
-    const den = yzCevapDenetle(x.metin, { fiyatlar: st.fiyatlar, modeller: st.modeller, izinliMetin: yzTalimati(d, { subeId: m.subeId }), musteriMetni: m.metin });
+    // İzinli tutarlar: stoktaki fiyatlar + bu fiyatların taksit tutarları + talimattaki sayılar (telefon, adres)
+    const iz = yzIzinliTutarlar(d, st.fiyatlar);
+    // Talimattaki örnek tutarlar (skill'deki "30.000 ₺ örneği" gibi) izinli değil; yalnızca künyeler (adres, telefon) ve yazışmadaki sayılar
+    const kunyeler = Object.values(d.subeler || {}).filter((s) => s.aktif !== false).map((s) => subeKunyesi(s)).join("\n");
+    // Pazarlık mesajında müşterinin söylediği tutar izinli değil ("30 bin olur mu" → "olur, 30.000" gitmesin)
+    const pazarlik = RE.pazarlik.test(botMetni(m.metin));
+    const den = yzCevapDenetle(x.metin, { fiyatlar: iz.temel, ekFiyatlar: iz.ek, modelFiyat: st.modelFiyat, modeller: st.modeller,
+      izinliMetin: pazarlik ? kunyeler : `${kunyeler}\n${yzIcerik(d, m, simdi)}`, musteriMetni: m.metin });
     if (!den.tamam) return { plan: null, red: den.neden };
     return { plan: { r: { tur: "cevap", anlasildi: true, neden: "", metin: den.metin, cihazlar: [] }, cevap: den.metin, bekletme: "", ekibe: null, neden: "", kisiler: [], yz: true } };
   }
@@ -3215,21 +3297,33 @@ function instagramKayitlari(gonderiler, simdi = new Date()) {
   return (gonderiler || []).filter((p) => p && (!p.timestamp || Date.parse(p.timestamp) >= sinir)).map((p) => { const k = ilanCoz(p.caption); return k ? { ...k, link: p.permalink || "" } : null; }).filter(Boolean);
 }
 
-return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, OPERATORLER, HAT_ISLEM, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, IZINLER, kisiIzni, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, stokDetayMetni, stokToptanMetni, stokAdetMetni, stokImeiMetni, csvYap, tabloCoz, AKTARIM_ALANLARI, sutunTahmin, aktarimSatiri, fiyatOnerisi, indirimOnerileri, talepRadari, alimRiskleri, TAKIP_TURLERI, takipListesi, gunSonuOzeti, ilanMetinleri, yeniGelenlerMetni, komutCoz, soruCevapla, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, renkEmoji, KUNYE_KAPANIS, BOT_METIN, karsilamaMetni, servisSubesi, subeKunyesi, ilgiEki, tekEfendim, taksitAyar, taksitHesapla, vadeOzeti, musteriCevabi, VITRIN_KAYNAK, botAyar, stokBilinmiyorMu, ekipUyesi, ekipListesi, vitrinCihaz, botStogu, vitrinListesi, vitrinEslesen, listeYeniMi, cihazBilgisiCoz, ilanCoz, ekipKomutuCoz, ekipCevabiCoz, efendimli, ekipSoruMetni, ekipSablonParametreleri, ekipYardimMetni, vitrinOzetMetni, bekleyenSorular, bekleyenMetni, listeOnayMetni, ekipMesaji, baglamliMetin, baglamBul, musteriMesaji, kisiMesajlari, devretPlani, yzStok, yzSorulsunMu, yzTalimati, yzIcerik, yzJson, tutarlar, yzCevapDenetle, yzPlani, xlsxOku, htmlTabloOku, dosyaTablosu, tablodanVitrin, instagramKayitlari };
+return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, OPERATORLER, HAT_ISLEM, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, IZINLER, kisiIzni, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, stokDetayMetni, stokToptanMetni, stokAdetMetni, stokImeiMetni, csvYap, tabloCoz, AKTARIM_ALANLARI, sutunTahmin, aktarimSatiri, fiyatOnerisi, indirimOnerileri, talepRadari, alimRiskleri, TAKIP_TURLERI, takipListesi, gunSonuOzeti, ilanMetinleri, yeniGelenlerMetni, komutCoz, soruCevapla, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, renkEmoji, KUNYE_KAPANIS, BOT_METIN, karsilamaMetni, servisSubesi, subeKunyesi, skillTemizle, SKILL_KURALLARI, ilgiEki, tekEfendim, taksitAyar, taksitHesapla, vadeOzeti, musteriCevabi, VITRIN_KAYNAK, botAyar, stokBilinmiyorMu, ekipUyesi, ekipListesi, vitrinCihaz, botStogu, vitrinListesi, vitrinEslesen, listeYeniMi, cihazBilgisiCoz, ilanCoz, ekipKomutuCoz, ekipCevabiCoz, efendimli, ekipSoruMetni, ekipSablonParametreleri, ekipYardimMetni, vitrinOzetMetni, bekleyenSorular, bekleyenMetni, listeOnayMetni, ekipMesaji, baglamliMetin, baglamBul, musteriMesaji, kisiMesajlari, devretPlani, yzStok, yzSorulsunMu, yzTalimati, yzStokMetni, yzIcerik, yzTaksitSorusu, yzIstemi, yzJson, tutarlar, yzCevapDenetle, yzIzinliTutarlar, yzPlani, xlsxOku, htmlTabloOku, dosyaTablosu, tablodanVitrin, instagramKayitlari };
 })();
 // =====================================================================
 //  Mesaj asistanı · canlı deneme: müşteri ve dükkân ekibi telefonları.
-//  Gerçek bot çekirdeğiyle tarayıcıda çalışır. Kural botu önce cevaplar; anlamadığı mesajı Claude'a sorar
-//  (artifact "sample" yetkisi; canlı sunucuyla aynı talimat ve denetim: C.yzTalimati, C.yzIcerik, C.yzPlani).
+//  Gerçek bot çekirdeğiyle tarayıcıda çalışır. Her müşteri mesajını Claude cevaplar: talimat dükkânın kendi kural metni
+//  (bizim-telefoncu-whatsapp skill'i), güncel stok (WinGSM'den okunan) ve son yazışma; canlı sunucuyla aynı (C.yzIstemi, C.yzPlani).
+//  Cevap gönderilmeden kodla denetlenir; Claude'a ulaşılamazsa ya da cevap denetimden geçmezse kural botu cevaplar.
 // =====================================================================
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const bicim = (t) => esc(t).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>').replace(/\n/g, "<br>");
 const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
 const saatYaz = () => new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
-const EKIP_TEL = "905321112233", SUBE = "s-merkez";
-const MUSTERILER = [{ ad: "Ahmet", tel: "905551112233" }, { ad: "Zeynep", tel: "905559998877" }];
-const S = { d: null, saat: 0, sohbet: {}, ekip: [], aktif: "Ahmet", sekme: "musteri", okunmamis: {}, baglam: null, adim: 0, mesgul: false, olaylar: [], yz: null, yzKapali: "", wingsm: null, okuma: 0 };
+const EKIP_TEL = "905321112233";
+const SUBELER = { Pendik: "s-pendik", Tuzla: "s-tuzla" };
+const SUBE_BILGI = {
+  Pendik: { adres: "Batı Mah. 23 Nisan Cad. No:14/A, 34890 Pendik / İstanbul", tarif: "Pendik merkezde, 23 Nisan Caddesi üzerindeyiz.", saat: "Pazartesi–Cumartesi 10:00–20:30, Pazar 12:00–20:30",
+    harita: "https://www.google.com/maps/search/?api=1&query=B%C4%B0Z%C4%B0M%20TELEFONCU%20Pendik&query_place_id=ChIJHQvzxyvdyhQRY7LQ3Y1Mq2w", telefon: "02163758282" },
+  Tuzla: { adres: "Postane Mah. İstasyon Cad. No:43, 34959 Tuzla / İstanbul", tarif: "Tuzla merkezde, İstasyon Caddesi üzerindeyiz.", saat: "Pazartesi–Cumartesi 10:00–20:00, Pazar 12:00–20:00",
+    harita: "https://www.google.com/maps/search/?api=1&query=B%C4%B0Z%C4%B0M%20TELEFONCU%20Tuzla&query_place_id=ChIJU6SR8Z3dyhQRCnIa9xCHCbM", telefon: "05392445532" },
+};
+// Müşteriler farklı hatlara yazar: Ahmet Pendik'in, Zeynep Tuzla'nın WhatsApp numarasına
+const MUSTERILER = [{ ad: "Ahmet", tel: "905551112233", sube: "Pendik" }, { ad: "Zeynep", tel: "905559998877", sube: "Tuzla" }];
+// Dükkânın stoğu (skill'deki Pendik/Tuzla listesi; derlemede eklenir)
+const DEMO_STOK = {"subeler":{"Pendik":[{"model":"iPhone 11","hafiza":"64 GB","renk":"Mor","adet":1,"durum":"ikinciel","kozmetik":10,"pil":84,"degisen":["Batarya"],"kutu":false,"fiyat":12500},{"model":"iPhone 11","hafiza":"64 GB","renk":"Mor","adet":1,"durum":"ikinciel","kozmetik":10,"pil":85,"degisen":[],"kutu":true,"fiyat":12500},{"model":"iPhone 11","hafiza":"128 GB","renk":"Mor","adet":1,"durum":"ikinciel","kozmetik":10,"pil":95,"degisen":[],"kutu":true,"fiyat":14000},{"model":"iPhone 11 Pro Max","hafiza":"256 GB","renk":"Altın","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":93,"degisen":[],"kutu":false,"fiyat":18500},{"model":"iPhone 11 Pro Max","hafiza":"256 GB","renk":"Gri (Uzay Grisi)","adet":1,"durum":"ikinciel","kozmetik":9,"pil":78,"degisen":[],"kutu":true,"fiyat":19500},{"model":"iPhone 12","hafiza":"64 GB","renk":"Mor","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":91,"degisen":[],"kutu":true,"fiyat":16000},{"model":"iPhone 12 Pro Max","hafiza":"128 GB","renk":"Mavi (Pasifik Mavisi)","adet":1,"durum":"ikinciel","kozmetik":9,"pil":82,"degisen":[],"kutu":false,"fiyat":26000},{"model":"iPhone 12 Pro Max","hafiza":"256 GB","renk":"Siyah (Grafit)","adet":1,"durum":"ikinciel","kozmetik":7.5,"pil":91,"degisen":[],"kutu":false,"fiyat":26000},{"model":"iPhone 13","hafiza":"128 GB","renk":"Kırmızı (PRODUCT)RED","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":79,"degisen":[],"kutu":true,"fiyat":23500},{"model":"iPhone 13","hafiza":"128 GB","renk":"Siyah (Gece Yarısı)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":78,"degisen":["Batarya"],"kutu":true,"fiyat":24500},{"model":"iPhone 13","hafiza":"256 GB","renk":"Beyaz (Yıldız Işığı)","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":98,"degisen":[],"kutu":true,"fiyat":26500},{"model":"iPhone 13","hafiza":"256 GB","renk":"Kırmızı (PRODUCT)RED","adet":1,"durum":"ikinciel","kozmetik":9,"pil":99,"degisen":[],"kutu":false,"fiyat":27500},{"model":"iPhone 13","hafiza":"256 GB","renk":"Kırmızı (PRODUCT)RED","adet":1,"durum":"ikinciel","kozmetik":9,"pil":86,"degisen":[],"kutu":false,"fiyat":27500},{"model":"iPhone 13","hafiza":"512 GB","renk":"Beyaz (Yıldız Işığı)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":79,"degisen":[],"kutu":false,"fiyat":30500},{"model":"iPhone 13 mini","hafiza":"128 GB","renk":"Mavi","adet":1,"durum":"ikinciel","kozmetik":9,"pil":94,"degisen":["Arka kapak"],"kutu":false,"fiyat":19500},{"model":"iPhone 13 mini","hafiza":"128 GB","renk":"Yeşil","adet":1,"durum":"ikinciel","kozmetik":9,"pil":92,"degisen":[],"kutu":false,"fiyat":19500},{"model":"iPhone 13 Pro","hafiza":"512 GB","renk":"Siyah (Grafit)","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":79,"degisen":["Batarya"],"kutu":false,"fiyat":37500},{"model":"iPhone 13 Pro","hafiza":"512 GB","renk":"Mavi (Sierra Mavisi)","adet":1,"durum":"ikinciel","kozmetik":9,"pil":90,"degisen":[],"kutu":false,"fiyat":39000},{"model":"iPhone 13 Pro Max","hafiza":"128 GB","renk":"Gümüş","adet":1,"durum":"ikinciel","kozmetik":9,"pil":82,"degisen":[],"kutu":true,"fiyat":37500},{"model":"iPhone 14","hafiza":"128 GB","renk":"Mor","adet":1,"durum":"ikinciel","kozmetik":9,"pil":79,"degisen":[],"kutu":false,"fiyat":30500},{"model":"iPhone 14","hafiza":"256 GB","renk":"Kırmızı (PRODUCT)RED","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":87,"degisen":[],"kutu":false,"fiyat":32500},{"model":"iPhone 14","hafiza":"256 GB","renk":"Siyah (Gece Yarısı)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":96,"degisen":[],"kutu":true,"fiyat":34000},{"model":"iPhone 14","hafiza":"512 GB","renk":"Mor","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":94,"degisen":[],"kutu":false,"fiyat":36500},{"model":"iPhone 14 Pro","hafiza":"512 GB","renk":"Gümüş","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":96,"degisen":["Ekran"],"kutu":true,"fiyat":49500},{"model":"iPhone 14 Pro","hafiza":"512 GB","renk":"Gümüş","adet":1,"durum":"ikinciel","kozmetik":10,"pil":94,"degisen":[],"kutu":false,"fiyat":51500},{"model":"iPhone 14 Pro Max","hafiza":"128 GB","renk":"Gümüş","adet":1,"durum":"ikinciel","kozmetik":9,"pil":92,"degisen":[],"kutu":false,"fiyat":49500},{"model":"iPhone 15","hafiza":"128 GB","renk":"Mavi","adet":1,"durum":"ikinciel","kozmetik":9,"pil":97,"degisen":[],"kutu":true,"fiyat":42500},{"model":"iPhone 15","hafiza":"128 GB","renk":"Sarı","adet":1,"durum":"ikinciel","kozmetik":10,"pil":87,"degisen":["Batarya"],"kutu":true,"fiyat":42500},{"model":"iPhone 15","hafiza":"128 GB","renk":"Sarı","adet":1,"durum":"ikinciel","kozmetik":9,"pil":96,"degisen":[],"kutu":false,"fiyat":42500},{"model":"iPhone 15 Pro Max","hafiza":"256 GB","renk":"Mavi (Mavi Titanyum)","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":95,"degisen":["Batarya"],"kutu":true,"fiyat":58500},{"model":"iPhone 15 Pro Max","hafiza":"1 TB","renk":"Mavi (Mavi Titanyum)","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":92,"degisen":[],"kutu":false,"fiyat":72500},{"model":"iPhone 16","hafiza":"128 GB","renk":"Yeşil (Deniz Mavisi)","adet":1,"durum":"sifir","fiyat":79500},{"model":"iPhone 16","hafiza":"256 GB","renk":"Lacivert (Laciverttaş)","adet":1,"durum":"sifir","fiyat":89000},{"model":"iPhone 16 Plus","hafiza":"256 GB","renk":"Beyaz","adet":1,"durum":"ikinciel","kozmetik":10,"pil":82,"degisen":[],"kutu":false,"fiyat":68500},{"model":"iPhone 16 Pro","hafiza":"128 GB","renk":"Beyaz (Beyaz Titanyum)","adet":1,"durum":"ikinciel","kozmetik":7.5,"pil":96,"degisen":[],"kutu":false,"fiyat":59500},{"model":"iPhone 16 Pro","hafiza":"128 GB","renk":"Beyaz (Beyaz Titanyum)","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":81,"degisen":[],"kutu":true,"fiyat":63500},{"model":"iPhone 16 Pro","hafiza":"128 GB","renk":"Altın (Çöl Titanyum)","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":96,"degisen":[],"kutu":false,"fiyat":63500},{"model":"iPhone 16 Pro","hafiza":"128 GB","renk":"Gri (Natürel Titanyum)","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":92,"degisen":["Ekran"],"kutu":false,"fiyat":63500},{"model":"iPhone 16 Pro","hafiza":"256 GB","renk":"Gri (Natürel Titanyum)","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":93,"degisen":[],"kutu":false,"fiyat":71000},{"model":"iPhone 16 Pro Max","hafiza":"256 GB","renk":"Altın (Çöl Titanyum)","adet":1,"durum":"ikinciel","kozmetik":9,"pil":84,"degisen":[],"kutu":true,"fiyat":78000},{"model":"iPhone 17","hafiza":"256 GB","renk":"Beyaz","adet":2,"durum":"sifir","fiyat":96000},{"model":"iPhone 17","hafiza":"256 GB","renk":"Mavi (Sis Mavisi)","adet":1,"durum":"sifir","fiyat":96000},{"model":"iPhone 17","hafiza":"512 GB","renk":"Siyah","adet":1,"durum":"sifir","fiyat":107500},{"model":"iPhone 17","hafiza":"512 GB","renk":"Mavi (Sis Mavisi)","adet":1,"durum":"sifir","fiyat":107500},{"model":"iPhone 17 Pro","hafiza":"256 GB","renk":"Lacivert (Abis)","adet":1,"durum":"ikinciel","kozmetik":9,"pil":96,"degisen":[],"kutu":true,"fiyat":91000},{"model":"iPhone 17 Pro","hafiza":"256 GB","renk":"Lacivert (Abis)","adet":1,"durum":"ikinciel","kozmetik":9,"pil":99,"degisen":[],"kutu":false,"fiyat":91000},{"model":"iPhone 17e","hafiza":"256 GB","renk":"Pembe (Açık Pembe)","adet":3,"durum":"sifir","fiyat":70500},{"model":"iPhone 17e","hafiza":"512 GB","renk":"Siyah","adet":1,"durum":"sifir","fiyat":79000},{"model":"iPhone 18 Pro","hafiza":"256 GB","renk":"Bordo (Burgonya)","adet":1,"durum":"sifir","fiyat":137000},{"model":"iPhone 18 Pro","hafiza":"256 GB","renk":"Mavi (Buzul)","adet":1,"durum":"sifir","fiyat":137000},{"model":"iPhone 18 Pro","hafiza":"256 GB","renk":"Siyah","adet":1,"durum":"sifir","fiyat":137000},{"model":"iPhone 18 Pro","hafiza":"256 GB","renk":"Gümüş","adet":1,"durum":"sifir","fiyat":137000},{"model":"iPhone 18 Pro Max","hafiza":"256 GB","renk":"Mavi (Buzul)","adet":1,"durum":"ikinciel","kozmetik":9,"pil":88,"degisen":[],"kutu":false,"fiyat":128000},{"model":"iPhone 18 Pro Max","hafiza":"1 TB","renk":"Bordo (Burgonya)","adet":1,"durum":"ikinciel","kozmetik":7.5,"pil":98,"degisen":[],"kutu":false,"fiyat":142500},{"model":"iPhone 18 Pro Max","hafiza":"256 GB","renk":"Mavi (Buzul)","adet":1,"durum":"sifir","fiyat":149000},{"model":"iPhone 18 Pro Max","hafiza":"256 GB","renk":"Bordo (Burgonya)","adet":1,"durum":"sifir","fiyat":149000},{"model":"iPhone 18 Pro Max","hafiza":"256 GB","renk":"Siyah","adet":1,"durum":"sifir","fiyat":149000},{"model":"iPhone 18 Pro Max","hafiza":"1 TB","renk":"Siyah","adet":1,"durum":"sifir","fiyat":185000},{"model":"iPhone Air","hafiza":"512 GB","renk":"Mavi (Gök Mavisi)","adet":1,"durum":"ikinciel","kozmetik":9,"pil":99,"degisen":[],"kutu":false,"fiyat":105500},{"model":"iPhone Air","hafiza":"512 GB","renk":"Altın (Açık Altın)","adet":1,"durum":"ikinciel","kozmetik":9,"pil":91,"degisen":["Arka kamera"],"kutu":true,"fiyat":105500},{"model":"iPhone Air","hafiza":"512 GB","renk":"Beyaz (Bulut Beyazı)","adet":1,"durum":"sifir","fiyat":133500},{"model":"iPhone Duo","hafiza":"512 GB","renk":"Beyaz","adet":1,"durum":"sifir","fiyat":239500},{"model":"iPhone SE (3. nesil)","hafiza":"256 GB","renk":"Siyah (Gece Yarısı)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":95,"degisen":[],"kutu":true,"fiyat":13000}],"Tuzla":[{"model":"Samsung Galaxy S25 Ultra","hafiza":"256 GB","renk":"Titanyum Siyah","adet":1,"marka":"Samsung","durum":"sifir","fiyat":84000},{"model":"Redmi Note 14 Pro","hafiza":"256 GB","renk":"Mor","adet":1,"marka":"Xiaomi","durum":"sifir","fiyat":17500},{"model":"iPhone 11","hafiza":"128 GB","renk":"Sarı","adet":1,"durum":"ikinciel","kozmetik":10,"pil":95,"degisen":[],"kutu":false,"fiyat":14000},{"model":"iPhone 12","hafiza":"64 GB","renk":"Mavi","adet":1,"durum":"ikinciel","kozmetik":7.5,"pil":79,"degisen":[],"kutu":true,"fiyat":15000},{"model":"iPhone 12","hafiza":"64 GB","renk":"Mor","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":81,"degisen":["Batarya"],"kutu":true,"fiyat":16000},{"model":"iPhone 12 Pro","hafiza":"128 GB","renk":"Mavi (Pasifik Mavisi)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":99,"degisen":[],"kutu":true,"fiyat":21500},{"model":"iPhone 13","hafiza":"256 GB","renk":"Mavi","adet":1,"durum":"ikinciel","kozmetik":9,"pil":79,"degisen":[],"kutu":false,"fiyat":27500},{"model":"iPhone 13 Pro Max","hafiza":"128 GB","renk":"Mavi (Sierra Mavisi)","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":100,"degisen":[],"kutu":true,"fiyat":36000},{"model":"iPhone 14","hafiza":"256 GB","renk":"Mavi","adet":1,"durum":"ikinciel","kozmetik":10,"pil":86,"degisen":[],"kutu":false,"fiyat":34000},{"model":"iPhone 14 Plus","hafiza":"128 GB","renk":"Sarı","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":79,"degisen":[],"kutu":false,"fiyat":31500},{"model":"iPhone 14 Pro","hafiza":"128 GB","renk":"Mor (Koyu Mor)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":96,"degisen":[],"kutu":true,"fiyat":41500},{"model":"iPhone 14 Pro","hafiza":"128 GB","renk":"Gümüş","adet":1,"durum":"ikinciel","kozmetik":10,"pil":96,"degisen":["Batarya"],"kutu":true,"fiyat":41500},{"model":"iPhone 14 Pro","hafiza":"512 GB","renk":"Altın","adet":1,"durum":"ikinciel","kozmetik":9,"pil":96,"degisen":[],"kutu":true,"fiyat":51500},{"model":"iPhone 14 Pro Max","hafiza":"128 GB","renk":"Gümüş","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":87,"degisen":[],"kutu":false,"fiyat":47500},{"model":"iPhone 14 Pro Max","hafiza":"128 GB","renk":"Altın","adet":1,"durum":"ikinciel","kozmetik":9,"pil":85,"degisen":[],"kutu":false,"fiyat":49500},{"model":"iPhone 14 Pro Max","hafiza":"256 GB","renk":"Siyah (Uzay Siyahı)","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":99,"degisen":[],"kutu":true,"fiyat":53500},{"model":"iPhone 14 Pro Max","hafiza":"256 GB","renk":"Siyah (Uzay Siyahı)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":87,"degisen":[],"kutu":false,"fiyat":55500},{"model":"iPhone 15","hafiza":"128 GB","renk":"Yeşil","adet":1,"durum":"ikinciel","kozmetik":10,"pil":80,"degisen":["Batarya"],"kutu":true,"fiyat":42500},{"model":"iPhone 15","hafiza":"256 GB","renk":"Pembe","adet":1,"durum":"ikinciel","kozmetik":9,"pil":79,"degisen":["Ekran"],"kutu":false,"fiyat":47500},{"model":"iPhone 15 Plus","hafiza":"128 GB","renk":"Siyah","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":85,"degisen":[],"kutu":true,"fiyat":43000},{"model":"iPhone 15 Plus","hafiza":"128 GB","renk":"Sarı","adet":1,"durum":"ikinciel","kozmetik":9,"pil":89,"degisen":[],"kutu":false,"fiyat":45000},{"model":"iPhone 15 Pro","hafiza":"128 GB","renk":"Beyaz (Beyaz Titanyum)","adet":1,"durum":"ikinciel","kozmetik":7.5,"pil":96,"degisen":[],"kutu":false,"fiyat":46500},{"model":"iPhone 15 Pro","hafiza":"128 GB","renk":"Beyaz (Beyaz Titanyum)","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":87,"degisen":["Batarya"],"kutu":true,"fiyat":49500},{"model":"iPhone 15 Pro","hafiza":"128 GB","renk":"Mavi (Mavi Titanyum)","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":96,"degisen":[],"kutu":false,"fiyat":49500},{"model":"iPhone 15 Pro","hafiza":"128 GB","renk":"Mavi (Mavi Titanyum)","adet":1,"durum":"ikinciel","kozmetik":9,"pil":79,"degisen":[],"kutu":false,"fiyat":51500},{"model":"iPhone 15 Pro","hafiza":"128 GB","renk":"Gri (Natürel Titanyum)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":83,"degisen":[],"kutu":false,"fiyat":51500},{"model":"iPhone 15 Pro","hafiza":"256 GB","renk":"Siyah (Siyah Titanyum)","adet":1,"durum":"ikinciel","kozmetik":7.5,"pil":89,"degisen":[],"kutu":false,"fiyat":52000},{"model":"iPhone 15 Pro","hafiza":"256 GB","renk":"Beyaz (Beyaz Titanyum)","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":78,"degisen":["Batarya"],"kutu":true,"fiyat":55000},{"model":"iPhone 15 Pro Max","hafiza":"256 GB","renk":"Mavi (Mavi Titanyum)","adet":1,"durum":"ikinciel","kozmetik":7.5,"pil":93,"degisen":[],"kutu":true,"fiyat":55000},{"model":"iPhone 16","hafiza":"128 GB","renk":"Beyaz","adet":1,"durum":"ikinciel","kozmetik":9,"pil":89,"degisen":["Arka kamera"],"kutu":true,"fiyat":58000},{"model":"iPhone 16","hafiza":"256 GB","renk":"Lacivert (Laciverttaş)","adet":1,"durum":"ikinciel","kozmetik":9,"pil":81,"degisen":[],"kutu":false,"fiyat":65000},{"model":"iPhone 16","hafiza":"128 GB","renk":"Siyah","adet":1,"durum":"sifir","fiyat":79500},{"model":"iPhone 16","hafiza":"128 GB","renk":"Beyaz","adet":1,"durum":"sifir","fiyat":79500},{"model":"iPhone 16","hafiza":"256 GB","renk":"Beyaz","adet":2,"durum":"sifir","fiyat":89000},{"model":"iPhone 16 Plus","hafiza":"128 GB","renk":"Yeşil (Deniz Mavisi)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":96,"degisen":["Batarya"],"kutu":false,"fiyat":61000},{"model":"iPhone 16 Pro","hafiza":"128 GB","renk":"Gri (Natürel Titanyum)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":94,"degisen":[],"kutu":false,"fiyat":66000},{"model":"iPhone 16 Pro Max","hafiza":"512 GB","renk":"Beyaz (Beyaz Titanyum)","adet":1,"durum":"ikinciel","kozmetik":9,"pil":99,"degisen":["Arka kapak"],"kutu":true,"fiyat":87500},{"model":"iPhone 16 Pro Max","hafiza":"512 GB","renk":"Gri (Natürel Titanyum)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":91,"degisen":[],"kutu":true,"fiyat":87500},{"model":"iPhone 17","hafiza":"256 GB","renk":"Mavi (Sis Mavisi)","adet":1,"durum":"sifir","fiyat":96000},{"model":"iPhone 17 Pro","hafiza":"256 GB","renk":"Gümüş","adet":1,"durum":"ikinciel","kozmetik":8.5,"pil":89,"degisen":[],"kutu":true,"fiyat":87500},{"model":"iPhone 17 Pro Max","hafiza":"256 GB","renk":"Turuncu (Kozmik Turuncu)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":84,"degisen":[],"kutu":false,"fiyat":104000},{"model":"iPhone 17e","hafiza":"256 GB","renk":"Beyaz","adet":1,"durum":"sifir","fiyat":70500},{"model":"iPhone 17e","hafiza":"256 GB","renk":"Siyah","adet":2,"durum":"sifir","fiyat":70500},{"model":"iPhone 17e","hafiza":"256 GB","renk":"Pembe (Açık Pembe)","adet":1,"durum":"sifir","fiyat":70500},{"model":"iPhone 18 Pro","hafiza":"256 GB","renk":"Mavi (Buzul)","adet":1,"durum":"sifir","fiyat":137000},{"model":"iPhone 18 Pro","hafiza":"256 GB","renk":"Siyah","adet":1,"durum":"sifir","fiyat":137000},{"model":"iPhone 18 Pro","hafiza":"512 GB","renk":"Siyah","adet":1,"durum":"sifir","fiyat":153500},{"model":"iPhone 18 Pro","hafiza":"512 GB","renk":"Bordo (Burgonya)","adet":1,"durum":"sifir","fiyat":153500},{"model":"iPhone 18 Pro Max","hafiza":"256 GB","renk":"Siyah","adet":2,"durum":"sifir","fiyat":149000},{"model":"iPhone 18 Pro Max","hafiza":"256 GB","renk":"Mavi (Buzul)","adet":1,"durum":"sifir","fiyat":149000},{"model":"iPhone 18 Pro Max","hafiza":"256 GB","renk":"Bordo (Burgonya)","adet":1,"durum":"sifir","fiyat":149000},{"model":"iPhone 18 Pro Max","hafiza":"512 GB","renk":"Bordo (Burgonya)","adet":1,"durum":"sifir","fiyat":167000},{"model":"iPhone 18 Pro Max","hafiza":"512 GB","renk":"Mavi (Buzul)","adet":1,"durum":"sifir","fiyat":167000},{"model":"iPhone 18 Pro Max","hafiza":"512 GB","renk":"Gümüş","adet":1,"durum":"sifir","fiyat":167000},{"model":"iPhone 18 Pro Max","hafiza":"1 TB","renk":"Bordo (Burgonya)","adet":1,"durum":"sifir","fiyat":185000},{"model":"iPhone Air","hafiza":"256 GB","renk":"Beyaz (Bulut Beyazı)","adet":1,"durum":"sifir","fiyat":119000},{"model":"iPhone Air","hafiza":"512 GB","renk":"Mavi (Gök Mavisi)","adet":1,"durum":"sifir","fiyat":133500},{"model":"iPhone Duo","hafiza":"256 GB","renk":"Lacivert (Koyu Mavi)","adet":1,"durum":"sifir","fiyat":214000},{"model":"iPhone SE (3. nesil)","hafiza":"128 GB","renk":"Beyaz (Yıldız Işığı)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":93,"degisen":[],"kutu":false,"fiyat":12000},{"model":"iPhone SE (3. nesil)","hafiza":"256 GB","renk":"Siyah (Gece Yarısı)","adet":1,"durum":"ikinciel","kozmetik":10,"pil":86,"degisen":["Ekran"],"kutu":true,"fiyat":13000}]},"aksesuar":[{"ad":"AirPods 4","fiyat":6499},{"ad":"AirPods 4 (Aktif Gürültü Engelleme)","fiyat":8999},{"ad":"AirPods Pro 3","fiyat":12999},{"ad":"AirPods Max","fiyat":24999},{"ad":"Şeffaf MagSafe kılıf","fiyat":450},{"ad":"Temperli ekran koruyucu","fiyat":400},{"ad":"20W USB-C adaptör","fiyat":900},{"ad":"USB-C kablo 1 m","fiyat":450},{"ad":"MagSafe şarj cihazı","fiyat":2400}]};
+const MODELLER = { complex: "🧠 En iyi model", default: "⚖️ Dengeli model", quick: "⚡ Hızlı model" };
+const S = { d: null, saat: 0, sohbet: {}, ekip: [], aktif: "Ahmet", sekme: "musteri", okunmamis: {}, baglam: null, adim: 0, mesgul: false, olaylar: [], yz: null, yzKapali: "", model: "complex", wingsm: null, okuma: 0 };
 // Claude (yalnızca Claude'da açılınca vardır; yoksa kural botu cevaplar)
 (async () => { try { S.yz = window.claude?.use ? await window.claude.use("sample") : null; } catch { S.yz = null; } if (!S.yz) S.yzKapali = "Bu sayfa Claude dışında açıldı"; if (S.d) ciz(); })();
 
@@ -3240,12 +3334,13 @@ function olay(tip, veri) {
   C.uygula(S.d, o);
   return o;
 }
-const dukkanAdi = () => ($("#dukkanAdi").value || "").trim() || "Örnek Telefoncu";
+const dukkanAdi = () => ($("#dukkanAdi").value || "").trim() || "Bizim Telefoncu";
+const musteri = (ad = S.aktif) => MUSTERILER.find((k) => k.ad === ad);
 function kur() {
   S.d = C.bosDurum(); S.saat = 0;
-  olay("kurulum", { magazaAd: dukkanAdi(), subeler: [{ id: SUBE, ad: "Merkez" }], yonetici: { id: "p-sahip", ad: "Dükkân sahibi", pinOzet: "-", pinTuz: "-" } });
-  olay("sube.kaydet", { sube: { id: SUBE, ad: "Merkez", adres: "Örnek Mah. Çarşı Cad. No:12, İstanbul", telefon: "02160000000", saat: "Her gün 10:00–21:00", tarif: "Çarşı girişinde, eczanenin yanındayız." } });
-  olay("ayar.kaydet", { ayar: { bot: { panel: "mesaj", listeTam: true, servisSube: "", ekip: [{ ad: "Mehmet", hitap: "Bey", telefon: EKIP_TEL }] } } });
+  olay("kurulum", { magazaAd: dukkanAdi(), subeler: Object.entries(SUBELER).map(([ad, id]) => ({ id, ad })), yonetici: { id: "p-sahip", ad: "Dükkân sahibi", pinOzet: "-", pinTuz: "-" } });
+  for (const [ad, id] of Object.entries(SUBELER)) olay("sube.kaydet", { sube: { id, ad, ...SUBE_BILGI[ad] } });
+  olay("ayar.kaydet", { ayar: { bot: { panel: "mesaj", listeTam: true, servisSube: "Tuzla", ekip: [{ ad: "Mehmet", hitap: "Bey", telefon: EKIP_TEL }] } } });
   S.sohbet = Object.fromEntries(MUSTERILER.map((k) => [k.ad, []])); S.ekip = []; S.olaylar = []; S.okuma = 0;
   wingsmOku(false);
   S.okunmamis = { ekip: 0, ...Object.fromEntries(MUSTERILER.map((k) => [k.ad, 0])) };
@@ -3269,30 +3364,31 @@ function notYaz(baslik, metin) { for (const el of [$("#notKutusu"), $("#notMobil
 
 // ---------- müşteri yazar ----------
 async function musteriYaz(metin, kimAd = S.aktif) {
-  const kim = MUSTERILER.find((k) => k.ad === kimAd);
+  const kim = musteri(kimAd);
   balonEkle(kimAd, { yon: "giden", metin });
-  const m = { kanal: "whatsapp", telefon: kim.tel, ad: kim.ad, metin, subeId: SUBE };
-  let p = C.musteriMesaji(S.d, m), kaynak = "kural", red = "";
-  // Kural botu anlamadıysa yapay zekâya: güncel stok (WinGSM'den okunan) + son yazışma + dükkân kuralları
+  const m = { kanal: "whatsapp", telefon: kim.tel, ad: kim.ad, metin, subeId: SUBELER[kim.sube] };
+  let p = C.musteriMesaji(S.d, m), kaynak = "kural", red = "", sure = 0;
+  // Önce Claude: dükkânın kural metni (skill) + güncel stok (WinGSM'den okunan) + son yazışma. Kural botu yedekte.
   if (S.yz && !S.yzKapali && C.yzSorulsunMu(p)) {
-    const yazan = yaziyorBasla(kimAd);
+    const yazan = yaziyorBasla(kimAd), bas = Date.now();
     try {
-      const cevap = await S.yz(`${C.yzTalimati(S.d, { subeId: SUBE })}\n\n${C.yzIcerik(S.d, m)}`, { modelTier: "quick", cache: false });
+      const ist = C.yzIstemi(S.d, m);
+      const cevap = await S.yz(`${ist.sistem}\n\n${ist.stok}\n\n${ist.icerik}`, { modelTier: S.model, cache: false });
       const sonuc = C.yzPlani(S.d, m, C.yzJson(cevap?.text));
-      if (sonuc.plan) { p = sonuc.plan; kaynak = "yz"; } else red = sonuc.red;
+      if (sonuc.plan) { p = sonuc.plan; kaynak = sonuc.plan.yz === "kural" ? "kural" : "yz"; } else red = sonuc.red;
     } catch (e) {
       if (e?.code === "not_granted") S.yzKapali = "Claude'a erişim izni verilmedi";
       red = e?.code === "rate_limited" ? "Claude şu an yoğun" : e?.message || "Claude'a ulaşılamadı";
-    } finally { yazan(); }
+    } finally { yazan(); sure = Math.round((Date.now() - bas) / 100) / 10; }
   }
   const o = olay("mesaj.gelen", { ...m, neden: p.neden, oneri: p.cevap, ekip: p.ekibe });
   await yaziyor(kimAd, kaynak === "yz" ? 250 : 700);
-  const kim2 = kaynak === "yz" ? "🤖 Yapay zekâ" : "⚙️ Kural botu";
-  const redNot = red ? ` <small>(yapay zekâ cevabı kullanılmadı: ${esc(red)})</small>` : "";
+  const kim2 = kaynak === "yz" ? `🤖 Claude (${MODELLER[S.model].replace(/^\S+ /, "").toLocaleLowerCase("tr")}, ${String(sure).replace(".", ",")} sn)` : "⚙️ Kural botu";
+  const redNot = red ? ` <small>(Claude'un cevabı kullanılmadı: ${esc(red)}; yerine kural botu)</small>` : "";
   if (p.cevap) {
     balonEkle(kimAd, { yon: "gelen", metin: p.cevap });
     olay("mesaj.cevap", { id: o.id, metin: p.cevap, yontem: "api" });
-    return aciklama(`✅ <b>${kimAd}</b>: ${kim2} cevapladı${kaynak === "yz" ? " (kural botu anlamadı; güncel stokla yazdı, gönderilmeden kontrol edildi)" : " (WinGSM'den okunan stoktan)"}, ekibe hiç sorulmadı.${redNot}`);
+    return aciklama(`✅ <b>${kimAd}</b> (${kim.sube} hattı): ${kim2} cevapladı${kaynak === "yz" ? " · dükkânın kurallarıyla ve WinGSM'den okunan güncel stokla; fiyat ve modeller gönderilmeden kontrol edildi" : " · WinGSM'den okunan stoktan"}.${redNot}`);
   }
   if (p.bekletme) balonEkle(kimAd, { yon: "gelen", metin: p.bekletme });
   if (p.ekibe) {
@@ -3344,30 +3440,29 @@ async function ekipYaz(metin, baglam = S.baglam) {
 }
 
 // ---------- WinGSM'den otomatik okuma (gerçek sistemde Railway'deki okuyucu birkaç dakikada bir yapar) ----------
-const WINGSM_ILK = [
-  ["iPhone 16 Pro", "Çöl Titanyum", "256", "ikinciel", 96, [], 64500, 1],
-  ["iPhone 15 Pro Max", "Siyah Titanyum", "256", "ikinciel", 91, [], 57000, 1],
-  ["iPhone 15", "Pembe", "128", "ikinciel", 93, [], 39500, 1],
-  ["iPhone 14 Pro Max", "Koyu Mor", "256", "ikinciel", 88, [], 47500, 1],
-  ["iPhone 14", "Gece Yarısı", "128", "ikinciel", 92, ["Batarya"], 30500, 1],
-  ["iPhone 13 Pro", "Sierra Mavisi", "256", "ikinciel", 89, [], 32500, 1],
-  ["iPhone 13", "Gece Yarısı", "128", "ikinciel", 86, [], 24500, 1],
-  ["iPhone 12", "Beyaz", "64", "ikinciel", 84, ["Batarya"], 15500, 1],
-  ["iPhone 17", "Sis Mavisi", "256", "sifir", null, null, 96000, 2],
-  ["iPhone 16", "Laciverttaş", "128", "sifir", null, null, 79500, 1],
-];
-// İkinci okumada: 13 Pro satılmış, 16 Pro Max gelmiş
-const WINGSM_SONRA = [...WINGSM_ILK.filter((r) => r[0] !== "iPhone 13 Pro"), ["iPhone 16 Pro Max", "Beyaz Titanyum", "256", "ikinciel", 94, [], 76500, 1]];
+// İlk okuma: dükkânın tüm stoğu (Pendik + Tuzla). Sonraki okumada Pendik'teki sıfır iPhone 18 Pro Max 256 GB Mavi satılmış, iPhone 17 Pro Max gelmiş.
+const SATILAN = (k, sube) => sube === "Pendik" && k.model === "iPhone 18 Pro Max" && k.hafiza === "256 GB" && /buzul/i.test(k.renk || "") && k.durum === "sifir";
+const GELEN = { sube: "Pendik", model: "iPhone 17 Pro Max", hafiza: "256 GB", renk: "Gümüş", adet: 1, durum: "ikinciel", kozmetik: 9, pil: 97, degisen: [], kutu: true, fiyat: 106000 };
+function wingsmKayitlari() {
+  const kayitlar = [], kim = "WinGSM (otomatik)";
+  for (const [sube, liste] of Object.entries(DEMO_STOK.subeler)) {
+    for (const k of liste) if (!(S.okuma > 0 && SATILAN(k, sube))) kayitlar.push({ ...k, subeId: SUBELER[sube], kim });
+    for (const a of DEMO_STOK.aksesuar) kayitlar.push({ model: a.ad, marka: "Apple", fiyat: a.fiyat, adet: 3, subeId: SUBELER[sube], kim });
+  }
+  if (S.okuma > 0) { const { sube, ...k } = GELEN; kayitlar.push({ ...k, subeId: SUBELER[sube], kim }); }
+  return kayitlar;
+}
 function wingsmOku(goster = true) {
-  const satirlar = S.okuma === 0 ? WINGSM_ILK : WINGSM_SONRA;
-  const eski = new Set(C.vitrinListesi(S.d).filter((x) => x.var !== false).map((x) => x.model));
-  const kayitlar = satirlar.map(([model, renk, gb, durum, pil, degisen, fiyat, adet]) => ({ ...C.cihazBilgisiCoz(`${model} ${gb}`), model, renk, durum, pil, degisen, fiyat, adet, kim: "WinGSM (otomatik)" }));
+  const anahtar = (x) => [S.d.subeler?.[x.subeId]?.ad, x.model, x.hafiza, x.renk, x.durum === "sifir" ? "sıfır" : x.durum === "ikinciel" ? "ikinci el" : x.durum].filter(Boolean).join(" ");
+  const say = () => { const m = new Map(); for (const x of C.vitrinListesi(S.d)) if (x.var !== false && x.kaynak === "liste") m.set(anahtar(x), (m.get(anahtar(x)) || 0) + (x.adet || 1)); return m; };
+  const eski = say();
+  const kayitlar = wingsmKayitlari();
   olay("vitrin.liste", { kaynak: "liste", degistir: true, program: "WinGSM", imza: "deneme-" + S.okuma, kayitlar });
   S.okuma++; S.wingsm = { t: saatYaz(), adet: kayitlar.reduce((a, k) => a + (k.adet || 1), 0) };
   if (goster) {
-    const yeni = new Set(kayitlar.map((k) => k.model));
-    const giden = [...eski].filter((x) => !yeni.has(x)), gelen = [...yeni].filter((x) => !eski.has(x));
-    aciklama(`🔄 <b>WinGSM okundu</b>: ${S.wingsm.adet} cihaz${giden.length ? ` · satılan: ${esc(giden.join(", "))}` : ""}${gelen.length ? ` · yeni gelen: ${esc(gelen.join(", "))}` : ""}. Bot bir sonraki soruda bu listeyle cevap verir; ekip hiçbir şey yapmadı.`);
+    const yeni = say();
+    const giden = [...eski].filter(([k, n]) => (yeni.get(k) || 0) < n).map(([k]) => k), gelen = [...yeni].filter(([k, n]) => (eski.get(k) || 0) < n).map(([k]) => k);
+    aciklama(`🔄 <b>WinGSM okundu</b>: ${S.wingsm.adet} ürün${giden.length ? ` · satılan: ${esc(giden.join(", "))}` : ""}${gelen.length ? ` · yeni gelen: ${esc(gelen.join(", "))}` : ""}${giden.length || gelen.length ? "" : " · değişiklik yok"}. Bot bir sonraki soruda bu listeyle cevap verir; ekip hiçbir şey yazmadı.`);
   }
   ciz();
 }
@@ -3406,17 +3501,17 @@ async function ekipDosya(dosya) {
 
 // ---------- adım adım senaryo ----------
 const SENARYO = [
-  { kim: "Ahmet", metin: "Merhaba", baslik: "1 · Müşteri yazar, bot karşılar", not: "Bot dükkânın kurallarına göre karşılar (kendini Selin diye tanıtır). Her mesajda bir kez “efendim” der, emojiyi kararında kullanır." },
-  { kim: "Ahmet", metin: "13 pro 256 var mı fiyatı ne", baslik: "2 · Stoğu WinGSM'den bilir", not: "Cevabı dükkânın programından (WinGSM) okunan güncel listeye bakarak verir: renk, pil, kozmetik, değişen parça ve fiyat. Ekip hiçbir şey girmedi." },
-  { kim: "Ahmet", metin: "6 taksit olursa aylık ne öderim", baslik: "3 · Taksit tutarını hesaplar", not: "Önceki mesajdaki cihazı hatırlar; vade farkı aylık %3,89 (banka fark etmez) ile aylık ve toplam tutarı yazar." },
-  { kim: "Zeynep", metin: "Kızıma hediye bakıyorum, 30 bin civarı ne önerirsiniz?", baslik: "4 · Bütçeye göre öneri", not: "Bütçeyi anlar, stoktaki uygun cihazları sıralar. Kural botunun anlamadığı çok farklı sorularda yapay zekâ devreye girer." },
-  { wingsm: true, baslik: "5 · Stok kendiliğinden güncellenir", not: "Gerçek sistemde okuyucu birkaç dakikada bir WinGSM'e girip listeyi okur. Bu okumada 13 Pro satılmış, 16 Pro Max gelmiş." },
-  { kim: "Ahmet", metin: "13 pro 256 hâlâ var mı", baslik: "6 · Satılanı bir sonraki soruda bilir", not: "Bot her mesajda en son listeye bakar: satılan cihazı “var” demez, benzer seçenek önerir." },
+  { kim: "Ahmet", metin: "Merhaba", baslik: "1 · Müşteri yazar, bot karşılar", not: "Ahmet Pendik hattına yazıyor. Cevabı Claude yazar; talimatı dükkânın kendi kural metni (Selin, mütevazı dil, tek “efendim”, kararında emoji)." },
+  { kim: "Ahmet", metin: "ip 18", baslik: "2 · Kısa, belirsiz soruyu anlar", not: "“ip 18” yazınca stokta olan iPhone 18 modellerini renk, hafıza, durum ve fiyatıyla gösterir, hangisine baktığını sorar. Stok WinGSM'den okunan güncel liste." },
+  { kim: "Ahmet", metin: "pro max sıfır olsun, 12 taksit yaparsam aylık ne öderim", baslik: "3 · Taksit tutarını hesaplar", not: "Önceki mesajı hatırlar; vade farkı aylık %3,89 (banka fark etmez) ile aylık ve toplam tutarı yazar. Tutarlar gönderilmeden kodla kontrol edilir." },
+  { kim: "Zeynep", metin: "Kızıma hediye bakıyorum, 30 bin civarı ne önerirsiniz?", baslik: "4 · Bütçeye göre öneri", not: "Zeynep Tuzla hattına yazıyor. Bot bütçeyi anlar, önce Tuzla stoğundan uygun cihazları önerir." },
+  { wingsm: true, baslik: "5 · Stok kendiliğinden güncellenir", not: "Gerçek sistemde okuyucu birkaç dakikada bir WinGSM'e girip listeyi okur. Bu okumada Pendik'teki sıfır 18 Pro Max 256 GB Mavi satılmış, ikinci el bir 17 Pro Max gelmiş." },
+  { kim: "Ahmet", metin: "mavi olan hâlâ duruyor mu?", baslik: "6 · Satılanı bir sonraki soruda bilir", not: "Bot her mesajda en son listeye bakar: satılan cihazı “var” demez, kalan seçenekleri gösterir." },
   { kim: "Zeynep", metin: "kargo var mı, garantisi ne kadar?", baslik: "7 · Birden fazla soru", not: "Kargo, garanti, taksit, konum gibi soruları tek mesajda da cevaplar." },
   { kim: "Ahmet", metin: "son fiyat ne olur", baslik: "8 · Pazarlıkta indirim sözü vermez", not: "Fiyatların güncel piyasa fiyatı olduğunu nazikçe söyler, mağazaya davet eder; indirim sözü vermez." },
-  { kim: "Zeynep", metin: "Geçen ay aldığım telefon şarj olmuyor, iade edebilir miyim?", baslik: "9 · Şikâyet ekibe gider", not: "Şikâyet, iade, arıza gibi konularda kendi kafasına göre cevap vermez: müşteriye teşekkür eder, ekibe iletir." },
+  { kim: "Zeynep", metin: "Geçen ay sizden aldığım telefon şarj olmuyor, iade edebilir miyim?", baslik: "9 · Şikâyet ekibe gider", not: "Şikâyet, iade, arıza gibi konularda kendi kafasına göre cevap vermez: müşteriye teşekkür eder, ekibe iletir." },
   { ekip: "garantide, akşam getirsin bakalım", yanitla: true, baslik: "10 · Ekip cevabı bota yazar", not: "Ekip müşteriyle uğraşmadan cevabı bota yazar, bot müşteriye iletir." },
-  { kim: "Ahmet", metin: "Tamam, neredesiniz?", baslik: "11 · Konum ve tarif", not: "Adres, tarif ve çalışma saatleri her saat anında gider." },
+  { kim: "Ahmet", metin: "Tamam, neredesiniz?", baslik: "11 · Konum ve tarif", not: "Pendik künyesi (adres, tarif, saat, harita, telefon) ve diğer mağaza; her saat anında gider." },
 ];
 async function sonrakiAdim() {
   if (S.mesgul) return;
@@ -3441,11 +3536,12 @@ async function hepsiniOynat() { while (S.adim < SENARYO.length) { await sonrakiA
 // ---------- çizim ----------
 function sekmeSec(s) { S.sekme = s; if (s === "ekip") S.okunmamis.ekip = 0; else S.okunmamis[S.aktif] = 0; ciz(); }
 function kisiSec(ad) { S.aktif = ad; S.okunmamis[ad] = 0; ciz(); }
-const MUSTERI_CIP = ["13 pro 256 var mı", "pili kaç", "değişen var mı", "12 taksit aylık ne kadar", "30 bine ne önerirsiniz", "kamerası en iyi olan hangisi", "sıfır ne var", "vade farkı ne kadar", "neredesiniz", "son fiyat ne olur", "telefonumu satmak istiyorum", "teşekkürler"];
+const MUSTERI_CIP = ["ip 18", "16 pro max var mı", "pili kaç", "değişen var mı", "12 taksit aylık ne kadar", "30 bine ne önerirsiniz", "kamerası en iyi olan hangisi", "sıfır ne var", "vade farkı ne kadar", "neredesiniz", "son fiyat ne olur", "telefonumu satmak istiyorum", "teşekkürler"];
 const EKIP_CIP = ["var 32500", "yok", "geldi 16 128 siyah pil 95 41000", "satıldı 13 mavi", "stok", "bekleyen", "yardım"];
 function ciz() {
   $("#dukkanBaslik").textContent = dukkanAdi();
-  $("#kisiler").innerHTML = MUSTERILER.map((k) => `<button data-kisi="${k.ad}" aria-pressed="${S.aktif === k.ad}">${k.ad}${S.okunmamis[k.ad] ? '<span class="nokta"></span>' : ""}</button>`).join("");
+  $("#kisiler").innerHTML = MUSTERILER.map((k) => `<button data-kisi="${k.ad}" aria-pressed="${S.aktif === k.ad}" title="${k.sube} hattına yazar">${k.ad}${S.okunmamis[k.ad] ? '<span class="nokta"></span>' : ""}</button>`).join("");
+  $("#hatYazi").textContent = `${musteri().sube} hattı · müşterinin WhatsApp'ı`;
   $("#musteriAv").textContent = S.aktif[0];
   const am = $("#akisMusteri"); am.innerHTML = (S.sohbet[S.aktif] || []).map((b) => balonHtml(b, false)).join("") || `<div class="bos" style="text-align:center;margin-top:30px">${esc(S.aktif)} olarak ${esc(dukkanAdi())}'ya yazın 👇</div>`; am.scrollTop = am.scrollHeight;
   const ae = $("#akisEkip"); ae.innerHTML = S.ekip.map((b) => balonHtml(b, true)).join("") || `<div class="bos" style="text-align:center;margin-top:30px">Müşteri sorularını bot buraya sorar.<br>“yardım” yazıp komutları görebilirsiniz.</div>`; ae.scrollTop = ae.scrollHeight;
@@ -3457,13 +3553,14 @@ function ciz() {
   $("#olaylar").innerHTML = S.olaylar.length ? S.olaylar.slice(0, 20).map((x, i) => `<div class="${i === 0 ? "yeni" : ""}">${x}</div>`).join("") : `<div class="bos">Henüz mesaj yok.</div>`;
   const l = C.vitrinListesi(S.d);
   const varlar = l.filter((x) => x.var !== false);
-  $("#stokSay").textContent = varlar.length ? `· ${varlar.reduce((a, x) => a + (x.adet || 1), 0)} cihaz` : "";
-  $("#yzDurum").textContent = S.yz && !S.yzKapali ? "⚙️ Kural botu + 🤖 yapay zekâ (anlamadıklarında)" : `⚙️ Kural botu${S.yzKapali ? " · " + S.yzKapali : ""}`;
+  $("#stokSay").textContent = varlar.length ? `· ${varlar.reduce((a, x) => a + (x.adet || 1), 0)} ürün` : "";
+  $("#yzDurum").textContent = S.yz && !S.yzKapali ? "🤖 Claude cevaplıyor · ⚙️ kural botu yedekte" : `⚙️ Kural botu${S.yzKapali ? " · " + S.yzKapali : ""}`;
+  $("#yzModel").hidden = !(S.yz && !S.yzKapali); $("#yzModel").value = S.model; $("#yzModel").disabled = S.mesgul;
   $("#yzDurum").classList.toggle("acik", !!(S.yz && !S.yzKapali));
-  $("#wingsmDurum").textContent = S.wingsm ? `🔄 WinGSM · son okuma ${S.wingsm.t} · ${S.wingsm.adet} cihaz` : "";
+  $("#wingsmDurum").textContent = S.wingsm ? `🔄 WinGSM · son okuma ${S.wingsm.t} · ${S.wingsm.adet} ürün` : "";
   $("#wingsmOku").disabled = S.mesgul;
   const ADI = { liste: "WinGSM", komut: "ekip mesajı", ekip: "ekibin cevabı", instagram: "Instagram", panel: "panel" };
-  $("#stok").innerHTML = l.length ? l.map((x) => `<div class="stok-satir ${x.var === false ? "yok-satir" : ""}"><span><span class="kaynak ${x.kaynak}">${ADI[x.kaynak] || x.kaynak}</span>${esc([x.model, x.hafiza, x.renk ? x.renk.split(" (")[0] : ""].filter(Boolean).join(" "))}<small>${esc(x.var === false ? "soranlara “şu an yok” der" : [C.DURUMLAR[x.durum], x.pil ? "pil %" + x.pil : "", Array.isArray(x.degisen) ? (x.degisen.length ? "değişen: " + x.degisen.join(", ") : "değişen yok") : "", (x.adet || 1) > 1 ? x.adet + " adet" : ""].filter(Boolean).join(" · "))}</small></span><b>${x.var === false ? "yok" : x.fiyat ? C.tl(x.fiyat) : "—"}</b></div>`).join("")
+  $("#stok").innerHTML = l.length ? l.map((x) => `<div class="stok-satir ${x.var === false ? "yok-satir" : ""}"><span><span class="kaynak ${x.kaynak}">${ADI[x.kaynak] || x.kaynak}</span>${esc([x.model, x.hafiza, x.renk ? x.renk.split(" (")[0] : ""].filter(Boolean).join(" "))}<small>${esc(x.var === false ? "soranlara “şu an yok” der" : [S.d.subeler?.[x.subeId]?.ad, C.DURUMLAR[x.durum], x.pil ? "pil %" + x.pil : "", Array.isArray(x.degisen) ? (x.degisen.length ? "değişen: " + x.degisen.join(", ") : "değişen yok") : "", (x.adet || 1) > 1 ? x.adet + " adet" : ""].filter(Boolean).join(" · "))}</small></span><b>${x.var === false ? "yok" : x.fiyat ? C.tl(x.fiyat) : "—"}</b></div>`).join("")
     : `<div class="bos">Boş. Bot ekipten öğrendikçe dolar: soruya verilen cevaplar, “geldi …” mesajları, stok fotoğrafı ya da Excel.</div>`;
   $("#telMusteri").classList.toggle("goster", S.sekme === "musteri");
   $("#telEkip").classList.toggle("goster", S.sekme === "ekip");
@@ -3500,6 +3597,7 @@ $("#alintiKapat").addEventListener("click", () => { S.baglam = null; ciz(); });
 $("#ekDugme").addEventListener("click", () => $("#ekMenu").classList.toggle("acik"));
 $("#ekFoto").addEventListener("click", async () => { $("#ekMenu").classList.remove("acik"); if (S.mesgul) return; S.mesgul = true; try { await ekipFotograf(); } finally { S.mesgul = false; ciz(); } });
 $("#ekDosya").addEventListener("change", async (e) => { $("#ekMenu").classList.remove("acik"); const f = e.target.files?.[0]; e.target.value = ""; if (!f || S.mesgul) return; S.mesgul = true; try { await ekipDosya(f); } finally { S.mesgul = false; ciz(); } });
+$("#yzModel").addEventListener("change", (e) => { S.model = MODELLER[e.target.value] ? e.target.value : "complex"; aciklama(`🤖 Bundan sonraki cevaplar: ${MODELLER[S.model]}.`); });
 $("#dukkanAdi").addEventListener("change", () => { olay("ayar.kaydet", { ayar: { magaza: { ad: dukkanAdi() } } }); ciz(); });
 try { const ad = new URLSearchParams(location.search).get("dukkan"); if (ad) $("#dukkanAdi").value = ad.slice(0, 40); } catch {}
 kur();

@@ -30,6 +30,7 @@ globalThis.fetch = async (url, o = {}) => {
   if (u.startsWith("https://evo.test/chat/getBase64FromMediaMessage/")) return Response.json({ base64: xlsx.toString("base64"), mimetype: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   if (u === "https://api.anthropic.com/v1/messages") {
     const b = JSON.parse(o.body); yz.istekler.push(b);
+    if (yz.ttlRed && b.system?.[0]?.cache_control?.ttl) return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "system.0.cache_control.ttl: Extra inputs are not permitted" } }), { status: 400 });
     return Response.json({ content: [{ type: "text", text: typeof yz.cevap === "function" ? yz.cevap(b) : yz.cevap }] });
   }
   throw new Error("beklenmeyen istek: " + u);
@@ -160,18 +161,32 @@ test("@lid kimliğiyle gelen mesajda gerçek numara kullanılır", async () => {
   assert.match(son("905550000008").text, /hoş geldiniz/);
 });
 
-test("yapay zekâ: kural botunun anlamadığını cevaplar; denetimden geçmeyen cevap gönderilmez", async () => {
+test("yapay zekâ önce: her mesajı skill talimatıyla cevaplar; talimat ve stok önbellekli bloklarda", async () => {
   process.env.ANTHROPIC_API_KEY = "test-yz";
   const M = "905550000009";
   yz.cevap = JSON.stringify({ tur: "cevap", metin: "Merhabalar efendim 🌷 Kızınız için 📱 iPhone 13 Pro 🔵 Mavi · 128 GB — *32.500 ₺* güzel bir seçenek olur 🙂" });
-  await yazi(M, "bu işi kaç yıldır yapıyorsunuz");
-  assert.match(son(M).text, /32\.500/);
+  await yazi(M, "kızıma hediye bakıyorum ne önerirsiniz");
+  assert.match(son(M).text, /Kızınız için/);
   const istek = yz.istekler.at(-1);
-  assert.equal(istek.model, "claude-haiku-5-5");
-  assert.match(istek.system, /adın Selin/); assert.match(istek.system, /ekip arkadaşlarımız/);
-  assert.match(istek.messages[0].content[0].text, /iPhone 13 Pro/);
-  assert.doesNotMatch(istek.messages[0].content[0].text, /alış/i);
-  // Listede olmayan fiyat: gönderilmez, panele düşer, müşteriye bilgi mesajı gider
+  assert.equal(istek.model, "claude-opus-5-5");
+  assert.equal(istek.max_tokens, 1500);
+  // sistem: [talimat (skill metni + güncel bilgiler), stok] — ikisi de önbellekli
+  assert.equal(istek.system.length, 2);
+  assert.deepEqual(istek.system.map((b) => b.cache_control), [{ type: "ephemeral", ttl: "1h" }, { type: "ephemeral", ttl: "1h" }]);
+  assert.match(istek.system[0].text, /WhatsApp hattısın/); assert.match(istek.system[0].text, /## Kalıcı kurallar/); assert.match(istek.system[0].text, /Selin/); assert.match(istek.system[0].text, /ekip arkadaşlarımız/);
+  assert.match(istek.system[1].text, /^STOK/); assert.match(istek.system[1].text, /iPhone 13 Pro/);
+  assert.match(istek.messages[0].content[0].text, /^HAT: /); assert.match(istek.messages[0].content[0].text, /MÜŞTERİNİN YENİ MESAJI: "kızıma hediye/);
+  // Stok ve yazışmada alış fiyatı ya da IMEI gibi satış dışı bilgi gitmez
+  assert.doesNotMatch(istek.system[1].text + istek.messages[0].content[0].text, /alış|imei|\b\d{15}\b/i);
+  // Kural botunun bildiği soru da yapay zekâya gider; listede olmayan fiyat yazarsa gönderilmez, yerine kural botunun cevabı gider
+  const once = yz.istekler.length;
+  yz.cevap = JSON.stringify({ tur: "cevap", metin: "Efendim 13 Pro 128 GB 29.999 ₺ 🙂" });
+  await yazi("905550000020", "13 pro 128 var mı");
+  assert.equal(yz.istekler.length, once + 1);
+  assert.match(son("905550000020").text, /32\.500/); assert.doesNotMatch(son("905550000020").text, /29\.999/);
+  await guncel();
+  assert.match(durum.mesajlar.at(-1).neden || "", /^$|yapay zekâ/);
+  // Kural botunun da anlamadığı mesajda kötü cevap: gönderilmez, panele düşer, müşteriye bilgi mesajı gider
   yz.cevap = JSON.stringify({ tur: "cevap", metin: "Efendim size 30.000 TL'ye bırakırız 🙂" });
   await yazi("905550000010", "bu işi kaç yıldır yapıyorsunuz");
   assert.match(son("905550000010").text, /Anlayışınız için/);
@@ -184,23 +199,20 @@ test("yapay zekâ: kural botunun anlamadığını cevaplar; denetimden geçmeyen
   delete process.env.ANTHROPIC_API_KEY;
 });
 
-test("kural botu önce: stok sorusuna yapay zekâ girmez; anlamadığını yapay zekâ dener, kötü cevap gitmez", async () => {
+test("yapay zekâ: stok sorusu ekibe, panel kararı, şikâyet her zaman ekibe, fazla efendim kırpılır", async () => {
   process.env.ANTHROPIC_API_KEY = "test-yz";
-  const once = yz.istekler.length;
-  yz.cevap = JSON.stringify({ tur: "cevap", metin: "Efendim 13 Pro 128 GB 29.999 ₺ 🙂" });
-  await yazi("905550000020", "13 pro 128 var mı");
-  assert.match(son("905550000020").text, /32\.500/); assert.equal(yz.istekler.length, once, "kural botunun bildiği soruda yapay zekâya gidilmez");
-  // Anlamadığı soru, yapay zekâ "stok" der: bakıp dönüyorum + ekibe soru
+  // Yapay zekâ "stok" der (liste eksik): bakıp dönüyorum + ekibe soru
   yz.cevap = JSON.stringify({ tur: "stok", neden: "Listede yok", model: "iPhone 12 mini 64 GB" });
   await yazi("905550000021", "kurulum ve veri aktarımına yardım ediyor musunuz");
-  assert.equal(yz.istekler.length, once + 1);
   assert.match(son("905550000021").text, /kontrol edip size dönüyorum/);
-  // Fazla "efendim"li cevap gönderilmez, ekibe kalır
+  // Şikâyet: yapay zekâ söz verse de ekibe gider, müşteriye teşekkür
+  yz.cevap = JSON.stringify({ tur: "cevap", metin: "Getirin hemen değiştirelim efendim 🙂" });
+  await yazi("905550000023", "geçen hafta sizden aldığım telefon şarj olmuyor iade etmek istiyorum");
+  assert.match(son("905550000023").text, /Anlayışınız için/); assert.doesNotMatch(son("905550000023").text, /değiştirelim/);
+  // "efendim" en fazla iki kez: fazlası silinir, cevap gider
   yz.cevap = JSON.stringify({ tur: "cevap", metin: "Efendim merhaba efendim, size efendim yardımcı olalım 🙂" });
   await yazi("905550000022", "yılbaşında bir etkinlik yapacak mısınız");
-  assert.match(son("905550000022").text, /Anlayışınız için/);
-  await guncel();
-  assert.match(durum.mesajlar.at(-1).neden, /Fazla "efendim"/);
+  assert.equal((son("905550000022").text.match(/efendim/gi) || []).length, 2);
   delete process.env.ANTHROPIC_API_KEY;
 });
 
@@ -215,4 +227,17 @@ test("cevap denetimi: tutar, model ve söz kontrolü", () => {
   assert.equal(yzCevapDenetle("Kargoyla gönderebiliriz efendim", o).tamam, false);
   assert.equal(yzCevapDenetle("Kargo ve il dışına gönderimimiz yok efendim 🙏", o).tamam, true);
   assert.equal(yzCevapDenetle("tamam", o).metin, "Efendim, tamam");
+});
+
+test("1 saatlik önbellek kabul edilmezse 5 dakikalıkla tekrar denenir, cevap yine gider", async () => {
+  process.env.ANTHROPIC_API_KEY = "test-yz";
+  yz.ttlRed = true;
+  const once = yz.istekler.length;
+  yz.cevap = JSON.stringify({ tur: "cevap", metin: "Efendim, 📱 iPhone 13 Pro 🔵 Mavi · 128 GB — *32.500 ₺* 🙂" });
+  await yazi("905550000030", "13 pro mavi var mı");
+  assert.equal(yz.istekler.length, once + 2);
+  assert.deepEqual(yz.istekler.at(-1).system[0].cache_control, { type: "ephemeral" });
+  assert.match(son("905550000030").text, /32\.500/);
+  yz.ttlRed = false;
+  delete process.env.ANTHROPIC_API_KEY;
 });
