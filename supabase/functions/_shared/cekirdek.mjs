@@ -2924,7 +2924,16 @@ function yzIstemi(d, m, simdi = new Date()) {
 function yzJson(metin) {
   const t = String(metin || "").match(/\{[\s\S]*\}/);
   if (!t) return null;
-  try { return JSON.parse(t[0]); } catch { return null; }
+  try { return JSON.parse(t[0]); } catch {}
+  // Metin içinde kaçışsız satır sonu/sekme varsa (geçersiz JSON) yalnızca tırnak içindekileri düzeltip tekrar dene
+  let tirnak = false, kacis = false, duz = "";
+  for (const ch of t[0]) {
+    if (tirnak && !kacis && (ch === "\n" || ch === "\r" || ch === "\t")) { duz += ch === "\n" ? "\\n" : ch === "\t" ? "\\t" : ""; continue; }
+    if (ch === '"' && !kacis) tirnak = !tirnak;
+    kacis = ch === "\\" && !kacis;
+    duz += ch;
+  }
+  try { return JSON.parse(duz); } catch { return null; }
 }
 // Metindeki tutar gibi duran sayılar (32.500 · 32500 · 32,5 bin · 32 bin)
 function tutarlar(metin) {

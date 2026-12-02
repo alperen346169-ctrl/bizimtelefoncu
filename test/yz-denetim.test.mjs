@@ -61,4 +61,8 @@ C.uygula(d2, { id: C.olayAnahtari(Date.parse("2026-12-02T09:00:00Z")), t: "2026-
 const t2 = C.yzTalimati(d2, { subeId: P });
 assert.match(t2, /# Kral GSM · WhatsApp asistanı\n\n## Üslup\n- Kısa yaz\./); assert.doesNotMatch(t2, /Demo stok|iPhone 99|name: x|deneme ve geliştirme/);
 assert.doesNotMatch(t2, /## Kalıcı kurallar/); assert.match(t2, /## Bu dükkânın güncel bilgileri/);
+// Yapay zekânın JSON'u: kod bloğu içinde ya da metinde kaçışsız satır sonu olsa da okunur
+assert.deepEqual(C.yzJson('```json\n{"tur":"cevap","metin":"a\\nb"}\n```'), { tur: "cevap", metin: "a\nb" });
+assert.deepEqual(C.yzJson('{\n  "tur": "cevap",\n  "metin": "Merhaba efendim 🌷\n📱 iPhone 13 \\"Mavi\\""\n}'), { tur: "cevap", metin: 'Merhaba efendim 🌷\n📱 iPhone 13 "Mavi"' });
+assert.equal(C.yzJson("bozuk"), null);
 console.log("yapay zekâ denetim testleri geçti ✓");
