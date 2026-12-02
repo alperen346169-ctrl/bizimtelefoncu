@@ -636,7 +636,9 @@ const VARSAYILAN_AYAR = {
   personelAlisGorur: false,
   personelIptal: false,
   telefonTaksit: true,
-  taksitMetni: "Evet efendim, kredi kartına 3, 6 ve 12 taksit imkânımız mevcut 💳 Nakit ve havale/EFT ile de ödeme alıyoruz.",
+  taksitMetni: "Evet efendim, kredi kartına 3, 6 ve 12 taksit yapabiliyoruz 💳 Nakit ve havale/EFT ile de ödeme alıyoruz.",
+  // Kredi kartı taksiti: aylık vade farkı (%), banka fark etmez; taksit tutarı = fiyat × (1 + oran × taksit sayısı)
+  taksit: { oran: 3.89, secenekler: [3, 6, 12] },
   belgeNotu: "Cihaz, satış anında müşteriye gösterilerek ve test edilerek teslim edilmiştir. Garanti; düşme, sıvı teması, yetkisiz müdahale ve kullanıcı hatalarını kapsamaz.",
   api: { anahtar: "", aktif: false, fiyatGoster: true, rezervedeGoster: false },
   // Akıllı asistan: fiyat önerisi, müşteri takibi, gün sonu özeti
@@ -938,6 +940,8 @@ const ISLEYICILER = {
     if (a.api) delete a.api.anahtar;
     if (a.magaza && "logo" in a.magaza && a.magaza.logo && !String(a.magaza.logo).startsWith("data:image/")) delete a.magaza.logo;
     for (const k of ["garantiGun", "kdvGenel", "kdvYenilenmis"]) if (k in a && (sayi(a[k]) < 0 || sayi(a[k]) > 3650)) hata("Geçersiz değer: " + k);
+    if (a.taksit && "oran" in a.taksit) { const o = sayi(String(a.taksit.oran).replace(",", ".")); if (!(o >= 0 && o <= 20)) hata("Vade farkı oranı %0 ile %20 arasında olmalı."); a.taksit.oran = Math.round(o * 100) / 100; }
+    if (a.taksit && "secenekler" in a.taksit) a.taksit.secenekler = [...new Set((a.taksit.secenekler || []).map((x) => tamSayi(x)).filter((x) => x >= 2 && x <= 36))].sort((x, y) => x - y);
     birlestir(d.ayar, a);
     d.ayar.garantiGun = tamSayi(d.ayar.garantiGun);
     for (const k of Object.keys(d.ayar.pos)) d.ayar.pos[k] = sayi(d.ayar.pos[k]);
@@ -2241,12 +2245,15 @@ function olayFiltrele(olay, d, kullanici) {
 //  Örn. "iPhone 13 var mı beyaz 128 ikinci el" → model, renk, hafıza, durum
 // ---------------------------------------------------------------------
 function soruCoz(metin) {
-  const t = " " + sade(metin).replace(/['’`]/g, "").replace(/iphone|ipone|ayfon|aypon/g, " iphone ").replace(/(\d)([a-z])/g, "$1 $2").replace(/([a-z])(\d)/g, "$1 $2").replace(/[^a-z0-9+ ]/g, " ").replace(/\s+/g, " ") + " ";
+  const t = (" " + sade(metin).replace(/['’`]/g, "").replace(/iphone|ipone|ayfon|aypon/g, " iphone ").replace(/(\d)([a-z])/g, "$1 $2").replace(/([a-z])(\d)/g, "$1 $2").replace(/[^a-z0-9+ ]/g, " ").replace(/\s+/g, " ") + " ")
+    .replace(RENK_EKI, " $1").replace(/ sifir(i|lari|lar|dan|in) /g, " sifir ").replace(/ ikinci el(i|ler|leri|den) /g, " ikinci el ")
+    .replace(/ maks(imum)? /g, " max ").replace(/ promaks /g, " promax ").replace(/ (\d{1,2}) (taksit|ay|aylik|gun|yil|yas|yasinda|yasindaki|saat|dk|bin) /g, " $2 ");
   let model = null;
   for (const m of [...IPHONE_MODELLERI].sort((a, b) => b.model.length - a.model.length)) {
     const anahtar = sade(m.model).replace("iphone ", "").replace(/[()\.]/g, "").replace(/\s+/g, " ").trim();
     const kisa = anahtar.replace(" pro max", " promax");
-    if (t.includes(" " + anahtar + " ") || t.includes(" " + kisa + " ") || t.includes(" " + anahtar.replace(/ /g, "") + " ")) { model = m; break; }
+    const ayri = anahtar.replace(/(\d)([a-z])/g, "$1 $2"); // "16e" → "16 e" (metinde rakam-harf ayrılıyor)
+    if (t.includes(" " + anahtar + " ") || t.includes(" " + kisa + " ") || t.includes(" " + anahtar.replace(/ /g, "") + " ") || (ayri !== anahtar && t.includes(" " + ayri + " "))) { model = m; break; }
   }
   const hm = t.match(/ (64|128|256|512|1|2) ?(gb|tb|g)? /);
   let hafiza = null;
@@ -2262,7 +2269,7 @@ function soruCoz(metin) {
 
 // Renk adının yanına konan emoji (halk arasındaki ada göre: "Beyaz (Yıldız Işığı)" → ⚪)
 const RENK_EMOJI = [[/mavi|lacivert|abis|buzul/, "🔵"], [/sari|altin|col titanyum/, "🟡"], [/beyaz|gumus|yildiz isigi/, "⚪"], [/siyah|gece yarisi|grafit|uzay/, "⚫"],
-  [/kirmizi|bordo|burgonya|product/, "🔴"], [/mor/, "🟣"], [/yesil/, "🟢"], [/turuncu/, "🟠"], [/pembe/, "🩷"]];
+  [/kirmizi|bordo|burgonya|product/, "🔴"], [/mor/, "🟣"], [/yesil/, "🟢"], [/turuncu/, "🟠"], [/pembe/, "🩷"], [/gri|naturel/, "🩶"]];
 function renkEmoji(renk) {
   const t = sade(String(renk || "").split("(")[0]) || sade(renk);
   return (RENK_EMOJI.find(([re]) => re.test(t)) || [])[1] || "";
@@ -2316,111 +2323,503 @@ function subeKunyesi(s) {
   if (!s) return "";
   return [`📍 *${s.ad} mağazamız:* ${s.adres || ""}`, s.tarif ? `🧭 ${s.tarif}` : "", s.saat ? `🕙 ${s.saat}` : "", s.harita ? `🗺️ ${s.harita}` : "", s.telefon ? `📞 ${telefonGoster(s.telefon)}` : ""].filter(Boolean).join("\n");
 }
+// ---------- müşteri botu: yardımcılar ----------
+// Türkçe ilgi eki: "Bizim Telefoncu" → "Bizim Telefoncu'nun", "Ali Telekom" → "Ali Telekom'un"
+function ilgiEki(ad) {
+  const a = String(ad || "").trim();
+  const sesli = (a.toLocaleLowerCase("tr").match(/[aeıioöuü](?=[^aeıioöuü]*$)/) || ["e"])[0];
+  const ek = { a: "ın", ı: "ın", e: "in", i: "in", o: "un", u: "un", ö: "ün", ü: "ün" }[sesli];
+  return `${a}'${/[aeıioöuü]$/i.test(a) ? "n" : ""}${ek}`;
+}
+// "efendim" mesajda bir kez geçer: sonraki tekrarlar silinir ("Evet efendim, …" → "Evet, …")
+function tekEfendim(metin) {
+  let say = 0;
+  return String(metin || "")
+    .replace(/(^|\n)efendim,? ?|( )efendim\b/gi, (tum, bas) => (++say === 1 ? tum : bas === undefined ? "" : bas))
+    .replace(/([.!?…]) ,/g, "$1").replace(/ +,/g, ",").replace(/[ \t]{2,}/g, " ").trim();
+}
+// Taksit: aylık vade farkı (banka fark etmez) × taksit sayısı; aylık tutar yukarı yuvarlanır
+const taksitAyar = (d) => ({ ...VARSAYILAN_AYAR.taksit, ...(d?.ayar?.taksit || {}) });
+function taksitHesapla(fiyat, { oran = 3.89, secenekler = [3, 6, 12] } = {}) {
+  return secenekler.map((n) => { const aylik = Math.ceil((Number(fiyat) * (1 + (Number(oran) / 100) * n)) / n); return { n, aylik, toplam: aylik * n }; });
+}
+const yuzde = (x) => "%" + String(Math.round(x * 100) / 100).replace(".", ",");
+function vadeOzeti(d) {
+  const ta = taksitAyar(d);
+  return `Vade farkı aylık ${yuzde(ta.oran)}, banka fark etmiyor:\n${ta.secenekler.map((n) => `• ${n} taksit: ${yuzde(ta.oran * n)}`).join("\n")}`;
+}
+const taksitSatirlari = (d, fiyat, sadece = null) => taksitHesapla(fiyat, taksitAyar(d)).filter((x) => !sadece || x.n === sadece)
+  .map((x) => `• ${x.n} taksit: aylık *${tl(x.aylik)}* (toplam ${tl(x.toplam)})`).join("\n");
+const odemeMetni = (d) => {
+  const m = d.ayar?.taksitMetni || VARSAYILAN_AYAR.taksitMetni;
+  const ta = taksitAyar(d);
+  return /vade/i.test(m) || !(ta.oran > 0) ? m : `${m} Vade farkı aylık ${yuzde(ta.oran)}, banka fark etmiyor.`;
+};
+
+const RENK_KOKLERI = "siyah|beyaz|mavi|kirmizi|mor|pembe|yesil|sari|gri|gumus|altin|turuncu|lacivert|bordo|krem|grafit|lila";
+const RENK_EKI = new RegExp(` (${RENK_KOKLERI})(i|si|yi|ini|sini|li|lisi|lar|leri|dan|den|in|nin|e|ye|da|de)(?= )`, "g");
+const botMetni = (metin) => (" " + sade(metin).replace(/['’`]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ") + " ").replace(RENK_EKI, " $1")
+  .replace(/ sifir(i|lari|lar|dan|in) /g, " sifir ").replace(/ ikinci el(i|ler|leri|den) /g, " ikinci el ");
+
+const seriNo = (model) => { const m = String(model).match(/iPhone (\d+)/); return m ? Number(m[1]) : /Air|Duo/.test(model) ? 17.5 : /SE/.test(model) ? 9 : 0; };
+const modelSira = (model) => { const i = IPHONE_MODELLERI.findIndex((m) => m.model === model); return i < 0 ? 999 : IPHONE_MODELLERI.length - i; };
+const telefonMu = (c) => !!modelBilgi(c.model) || (!!c.marka && c.marka !== "Apple");
+// Satıştan kalkmış eski modeller: yalnızca tanımak için (stokta tutulmaz)
+const ESKI_MODEL = [[/ xs ?max /, "iPhone XS Max"], [/ xs /, "iPhone XS"], [/ xr /, "iPhone XR"], [/ (iphone|ip|ayfon) x |^ ?((mrb|merhaba|selam|slm|sa|iyi gunler|kolay gelsin|gunaydin|elinizde|sizde|stokta|abi|hocam) )*x (var|kac|ne|fiyat|stok|lazim|mevcut|icin|2|ikinci|sifir|siyah|beyaz|gumus|64|128|256|512)/, "iPhone X"],
+  [/ (iphone|ip|ayfon)? ?8 ?plus /, "iPhone 8 Plus"], [/ (iphone|ip|ayfon) 8 /, "iPhone 8"], [/ (iphone|ip|ayfon)? ?7 ?plus /, "iPhone 7 Plus"], [/ (iphone|ip|ayfon) 7 /, "iPhone 7"], [/ (iphone|ip|ayfon) 6 ?s? /, "iPhone 6s"]];
+// Metindeki bütün iPhone modelleri ("13 mü 14 mü", "15 pro ile 16 pro")
+function modelleriBul(metin) {
+  let t = (" " + sade(metin).replace(/['’`]/g, "").replace(/iphone|ipone|ayfon|aypon/g, " ").replace(/(\d)([a-z])/g, "$1 $2").replace(/([a-z])(\d)/g, "$1 $2").replace(/[^a-z0-9+ ]/g, " ").replace(/\s+/g, " ") + " ")
+    .replace(/ maks(imum)? /g, " max ").replace(/ (\d{1,2}) (taksit|ay|aylik|gun|yil|yas|yasinda|saat|dk|bin) /g, " $2 ");
+  const bulunan = [];
+  for (const m of [...IPHONE_MODELLERI].sort((a, b) => b.model.length - a.model.length)) {
+    const a = sade(m.model).replace("iphone ", "").replace(/[()\.]/g, "").replace(/(\d)([a-z])/g, "$1 $2").replace(/\s+/g, " ").trim();
+    for (const k of new Set([a, a.replace(" pro max", " promax")])) if (t.includes(" " + k + " ")) { bulunan.push(m.model); t = t.split(" " + k + " ").join(" # "); }
+  }
+  return bulunan;
+}
+// Bütçe: "30 bine", "20 bin altı", "25-30 bin arası", "100 bin üstü", "bütçem 35.000"
+function butceCoz(metin) {
+  const x = sade(metin).replace(/(\d)\.(\d{3})/g, "$1$2").replace(/['’]/g, "");
+  const ara = x.match(/(\d+(?:,\d+)?)\s*(?:bin|k)?\s*(?:-|–|ile|ila)\s*(\d+(?:,\d+)?)\s*(bin|k)\b/);
+  if (ara) return { min: Number(ara[1].replace(",", ".")) * 1000, max: Number(ara[2].replace(",", ".")) * 1000, tur: "ara" };
+  const m = x.match(/(\d+(?:,\d+)?)\s*(?:bin|k)(?:e|a|de|da|lik|luk)?\b|\b(\d{4,6})\s*(tl|lira|₺)?(?!\s*(gb|tb|mah))\b/);
+  if (!m) return null;
+  const v = m[1] ? Number(m[1].replace(",", ".")) * 1000 : Number(m[2]);
+  if (!(v >= 3000 && v <= 1e6)) return null;
+  const sonra = x.slice(x.indexOf(m[0]) + m[0].length, x.indexOf(m[0]) + m[0].length + 25);
+  if (/^\s*(alti|altinda|altina|kadar|asmasin|gecmesin|en fazla)/.test(sonra) || /en fazla|maksimum|max /.test(x)) return { min: 0, max: v, tur: "alt" };
+  if (/^\s*(ustu|uzeri|ustunde|uzerinde|ve ustu|ve uzeri)/.test(sonra)) return { min: v, max: Infinity, tur: "ust" };
+  return { min: v * 0.6, max: v * 1.05, tur: "civar" };
+}
+// Çalışma saati metninden şu an açık mı ("Pazartesi–Cumartesi 10:00–20:30, Pazar 12:00–20:30"); anlaşılmazsa null
+const GUNLER = ["pazar", "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi"];
+function acikMi(saatMetni, simdi) {
+  const yerel = new Date(zamanMs(simdi) + 3 * 3600e3); // Türkiye saati (UTC+3)
+  const gun = yerel.getUTCDay(), dk = yerel.getUTCHours() * 60 + yerel.getUTCMinutes();
+  const araliklar = [];
+  for (const p of sade(saatMetni).split(/[,;\n]/)) {
+    const m = p.match(/([a-z]+)\s*(?:[-–]\s*([a-z]+))?\s*(\d{1,2})[:.](\d{2})\s*[-–]\s*(\d{1,2})[:.](\d{2})/);
+    if (!m) continue;
+    const a = GUNLER.indexOf(m[1]), b = m[2] ? GUNLER.indexOf(m[2]) : a;
+    if (a < 0 || b < 0) continue;
+    for (let g = a; ; g = (g + 1) % 7) { araliklar.push({ g, ac: +m[3] * 60 + +m[4], kapa: +m[5] * 60 + +m[6], acYaz: `${m[3].padStart(2, "0")}:${m[4]}`, kapaYaz: `${m[5].padStart(2, "0")}:${m[6]}` }); if (g === b) break; }
+  }
+  if (!araliklar.length) return null;
+  const bugun = araliklar.find((x) => x.g === gun);
+  if (bugun && dk >= bugun.ac && dk < bugun.kapa) return { acik: true, kapanis: bugun.kapaYaz };
+  if (bugun && dk < bugun.ac) return { acik: false, acilis: `bugün ${bugun.acYaz}` };
+  for (let i = 1; i <= 7; i++) { const y = araliklar.find((x) => x.g === (gun + i) % 7); if (y) return { acik: false, acilis: `${i === 1 ? "yarın" : GUNLER[(gun + i) % 7].replace(/^./, (c) => c.toLocaleUpperCase("tr"))} ${y.acYaz}` }; }
+  return null;
+}
+function selamMi(t) {
+  let x = t;
+  for (const f of ["selamun aleykum", "selamin aleykum", "selamunaleykum", "sa as", "s a", "iyi gunler", "iyi aksamlar", "hayirli aksamlar", "hayirli gunler", "hayirli isler", "kolay gelsin", "iyi calismalar",
+    "bilgi alabilir miyim", "bilgi almak istiyorum", "bilgi alabilirmiyim", "bilgi alacaktim", "bir sey soracaktim", "bi sey soracaktim", "bir sey sorabilir miyim", "bi sorum olcak", "bir sorum olacak", "bi sorum olacak", "bir sorum var", "sorum var",
+    "yardimci olur musunuz", "yardimci olabilir misiniz", "musait misiniz", "bakar misiniz", "bakabilir misiniz", "orada misiniz", "kimse var mi", "nasilsiniz", "nasilsin", "iyi misiniz"]) x = x.split(" " + f + " ").join(" ");
+  const kelime = new Set(["sa", "selam", "selamlar", "slm", "merhaba", "merhabalar", "meraba", "mrb", "mrblar", "mrhb", "gunaydin", "hey", "alo", "nbr", "naber", "abi", "abla", "hocam", "kardesim", "kardes", "efendim", "usta", "bey", "hanim", "ya", "bilgi", "lutfen", "rica", "ederim", "iyi", "gunler", "hi", "hello"]);
+  return x.trim().split(/\s+/).filter((w) => w && !kelime.has(w)).length === 0;
+}
+const KAPANIS = {
+  gelecek: / (gelecegim|gelicem|gelirim|geliyorum|ugrarim|ugrayacagim|ugruyorum|ugrayacam|gelcem|gelecez|gelecegiz) /,
+  dusunecek: / (dusunecegim|dusunup|dusunucem|haber veririm|haber verecegim|donus yapacagim|donecegim|bakacagim|karar verince) /,
+  veda: /^ ?(gorusuruz|gorusmek uzere|iyi calismalar|iyi gunler|iyi aksamlar|hayirli isler|kolay gelsin|hoscakal|hosca kalin|bye)( |$)/,
+  dua: / allah razi olsun | allah razi /,
+  tesekkur: / (tesekkurler|tesekkur|tsk|tskler|tskrler|sagol|sagolun|sag ol|sag olun|eyvallah|mersi|cok sagol) /,
+  onay: /^ ?(tamam|tamamdir|tmm|tm|ok|okey|okay|peki|anladim|anlasildi|olur|super|harika|guzel|tamam o zaman|oldu|evet)( |$)/,
+};
+const kapanisKelimesi = /^ ?(cok |tamam |peki |o zaman |abi |abla |hocam |kardesim |efendim |usta |size |de |da |ben |yarin |aksam |bugun |sonra |ederim |ederiz |olur |ozaman |simdi |hemen |inşallah |insallah |hadi |tesekkurler |sagolun |gorusuruz |iyi |calismalar |gunler |aksamlar |bey |hanim )*/;
+const KAPANIS_DOLGU = new Set(["cok", "tamam", "peki", "o", "zaman", "ozaman", "abi", "abla", "hocam", "kardesim", "efendim", "usta", "size", "de", "da", "ben", "yarin", "aksam", "bugun", "sonra", "ederim", "ederiz", "olur", "simdi", "hemen", "insallah", "hadi", "bey", "hanim", "iyi", "calismalar", "gunler", "aksamlar", "hayirli", "isler", "kolay", "gelsin", "gorusuruz", "gorusmek", "uzere",
+  "tesekkurler", "tesekkur", "tsk", "tskler", "sagol", "sagolun", "sag", "ol", "olun", "eyvallah", "mersi", "allah", "razi", "olsun", "tamamdir", "tmm", "tm", "ok", "okey", "okay", "anladim", "anlasildi", "super", "harika", "guzel", "oldu", "evet", "hoscakal", "hosca", "kalin", "bye",
+  "gelecegim", "gelicem", "gelirim", "geliyorum", "ugrarim", "ugrayacagim", "ugruyorum", "ugrayacam", "gelcem", "gelecez", "gelecegiz", "dusunecegim", "dusunup", "dusunucem", "haber", "veririm", "verecegim", "donus", "yapacagim", "donecegim", "bakacagim", "karar", "verince", "icin", "yardiminiz", "ilginiz", "bilgi", "bilgiler"]);
+function kapanisTuru(t) {
+  if (!t.trim() || t.trim().split(" ").some((w) => !KAPANIS_DOLGU.has(w))) return null;
+  for (const [tur, re] of Object.entries(KAPANIS)) if (re.test(t)) return tur;
+  return null;
+}
+
 const RE = {
-  pazarlik: /son fiyat|en son|indirim|pazarlik|dusermisiniz|dusun|dusersiniz|kirarsiniz|olur mu .*bin|ne kadar olur en|yuvarla/,
-  sikayet: /iade|sikayet|bozuldu|arizali|calismiyor|sorun var|problem|dolandir|rezalet|kandir|magdur|tuketici|avukat|sahte/,
-  servis: /tamir|ekran degis|batarya degis|pil degis|kirildi|kirik|servis|yazilim|cam degis/,
-  takas: /takas|satmak|satacag|satiyorum|satsam|kaca alir|alir misiniz|alirmisiniz|bozdur|elimdeki|benim telefon|telefonumu/,
-  kargo: /kargo|gonderir|gonderim|baska il|il disi|sehir disi|adrese|teslimat|kurye|eve getir|ankara|izmir|bursa|antalya|kocaeli|gebze/,
-  konum: /nerede|neresi|nerdesiniz|adres|konum|nasil gel|yol tarif|hangi cadde|lokasyon/,
-  saat: /saat kac|kaca kadar|kacta|acik mi|acikmi|kapali mi|kapanis|pazar gunu|calisma saat|aciliyor|kapaniyor|bugun acik/,
-  garanti: /garanti/,
-  odeme: /taksit|kredi kart|kart gecer|kartla|havale|eft|nakit|odeme/,
-  aksesuar: /airpods|airpod|kulaklik|kilif|ekran koruyucu|temperli| cam |sarj|adaptor|kablo|magsafe/,
-  android: /samsung|galaxy|xiaomi|redmi|huawei|oppo|honor|realme|android/,
+  pazarlik: /son fiyat|en son (kac|ne|fiyat|olur|kaca)|son kac|son ne olur|indirim|pazarlik|dusermisiniz|duser mi|dusurur|dusurseniz|dusersiniz|biraz dus|iner mi|indirir|kirarsiniz|kirar misiniz|olur mu .*bin|\d+ ?bine? (olur|verir|biraks|birakir)|ne kadar olur en|yuvarla|(?<!en )pahali|baska yerde|baska yer |fiyatta yardimci|yardimci olun|kampanya|toplu alim|(2|iki) tane alirsam/,
+  sikayet: /iade|sikayet|bozuldu|bozuk cikti|arizali|ariza|calismiyor|sorun var|sorun cikti|problem|dolandir|rezalet|kandir|magdur|tuketici|avukat|sahte cikti|isiniyor|asiri isin|sarj olmuyor|sarj tutmuyor|cabuk bitiyor|kendi kendine kapan|donuyor|kasiyor|cizik cikti|varmis|parami geri|parayi geri|geri istiyorum|garantiden yararlan/,
+  servis: /tamir|ekran degis|ekranim kirik|ekrani kirik|batarya degis|pil degisim|pil degistir|kirildi|kirik|servis|yazilim|cam degis|kasa degis|soket|face ?id tamir|kamera tamir|hoparlor|anakart|suya dus|su kacti|su aldi/,
+  takasSat: /takas|satmak|satacag|satiyorum|satsam|satarim|kaca alir|alir misiniz|alirmisiniz|aliyor musunuz|aliyormusunuz|alim yap|alimi yap|alim var|alim oluyor|bozdur|elimdeki|elimde (bir |bi )?(iphone|ip |telefon|samsung|cihaz|\d{1,2} )|benim telefon|telefonumu|cihazimi|verip|versem|verirsem|vereyim/,
+  takasSoru: /takas (da |de )?(yapiyor|var|oluyor|olur|yapar|kabul)|takasli/,
+  kargo: /kargo|gonderir|gonderim|baska il|il disi|sehir disi|adrese|teslimat|kurye|eve getir|eve teslim|kapida odeme|ankara|izmir|bursa|antalya|kocaeli|gebze|ayni gun teslim/,
+  konum: /nerede|neresi|nerdesiniz|neredesiniz|nerdesin|adres|konum|nasil gel|yol tarif|hangi cadde|lokasyon|subeniz|subeleriniz|subeniz var|magazaniz|dukkaniniz|yakin mi|marmaray|metro|otopark|park yeri|iki sube|kac sube/,
+  saat: /saat kac|kaca kadar|kacta|acik mi|acikmi|acik misiniz|acikmisiniz|kapali mi|kapanis|pazar gunu|pazar acik|cumartesi|calisma saat|aciliyor|kapaniyor|kapatiyor|bugun acik|su an acik|bayram|ogle arasi|tatil/,
+  garanti: /garanti|sorun cikarsa|sorun olursa|bozulursa|ariza olursa|sorun cikar mi/,
+  fatura: /fatura/,
+  orijinal: /orijinal mi|orjinal mi|orijinalmi|orjinalmi|cakma|replika|sahte mi|kayitli|e ?devlet|edevlet|turkiye cihaz|tr cihaz|yurt ?disi mi|yurtdisimi|klon/,
+  kutu: /kutu ici|kutu icer|kutusu var|kutusuyla|kutulu mu|sarj aleti cikiyor|adaptor cikiyor|kablo cikiyor|yaninda ne/,
+  icloud: /icloud|sim kilid|hesap acik|kilitli mi|kilit var/,
+  odeme: /taksit|kredi kart|kart gecer|kartla|kartim|havale|eft|nakit|odeme|oderim|pesin|tek cekim|senet|elden taksit|kredi ile|alisveris kredi|banka|bonus|world|axess|maximum|cardfinans|paraf|bankkart|vade|aylik (ne kadar|kac)|ayda (ne kadar|kac)|karta bol|iki karta|2 karta/,
+  aksesuar: /airpods|airpod|kulaklik|kilif|ekran koruyucu|temperli|koruyucu cam|cam koruyucu|sarj aleti|sarj cihaz|adaptor|kablo|type c|magsafe|powerbank|power bank|arac sarj|apple watch|akilli saat|ipad|tablet|macbook|airtag|apple pencil/,
+  android: /samsung|galaxy|xiaomi|redmi|poco|huawei|oppo|honor|realme|android|pixel|vivo|oneplus|tecno|infinix| s2[0-9] | a[0-9]{2} | note ?1[0-9] /,
+  kimlik: /bot mu|bot musun|botmusun|robot|yapay zeka|gercek (kisi|insan)|insan misin|kimsin|kimsiniz|kiminle konusuyorum|sen kim/,
+  insan: /insanla|yetkili|beni ara|beni arar|biri (bana )?don|bana donus|donus yap|geri don|furkan|omer bey|sahibi|mudur|personelle|calisanla|telefonla ulasamad|ulasamiyorum|ulasamadim|telefonu acmiyor|acmiyorsunuz|cevap vermiyor/,
+  numara: /numara(niz|nizi|nizi verir)|telefon numaraniz|sizi arayabilir|arayabilir miyim|iletisim bilgi/,
+  ayirt: /ayirt|ayirabilir|ayirir mi|rezerv|kapora|on odeme|bekletebilir|bekletir|tutabilir misiniz|tutar misiniz|durur mu|kalir mi|satmayin|satilmasin/,
+  fotoIste: /fotograf|foto |fotosu|resim|video|goruntulu|gorsel/,
+  gorme: /canli (gor|goster|bak)|gorebilir miyim|bakabilir miyim|incele|denemek|deneyebilir/,
+  yurtdisi: /yurt ?disi|yurtdisindan|pasaport|imei kayd|kayit yap|kayit ucret|acma islemi|imei islemi|kayitsiz/,
+  yenilenmis: /yenilenmis|refurb|outlet|teshir|acik kutu/,
+  ses: /sesli mesaj|ses kaydi|sesli/,
+  liste: /stok listesi|liste|katalog|hangi modeller|hangi model var|neler var|ne var|ne mevcut|modelleriniz|elinizde ne|elinizdekiler|tum model|butun model|hepsini/,
+  oneriGenel: /oner|tavsiye|ne alayim|ne almali|hangisini alayim|hangisini almali|hangisi mantikli|mantikli|fiyat performans|hediye|kararsiz|yardimci olur musunuz ne/,
+  ucuz: /en ucuz|ucuzu|ucuz |uygun fiyat|ekonomik|ogrenci|annem|babam|basit|butce dostu/,
+  yeni: /en yeni|en son model|en son cikan|yeni model|yeni gelen|en iyi iphone|en iyi telefon|en guclu|ust model|en ust/,
+  kamera: /kamera|fotograf cek|oyun|(?<!fiyat )performans|hizli/,
+  pilIyi: /pil(i)? (en )?iyi|pil omru|sarji uzun|sarj gitmeyen|pil sagligi en|pili en/,
+  kucuk: /kucuk|mini|kompakt|elde kolay|tek elle/,
+  buyuk: /buyuk ekran|genis ekran|buyuk telefon|ekrani buyuk/,
+  ingilizce: /\b(hello|hi there|price|how much|do you have|english|available|thanks|thank you|please)\b/,
 };
 
 // WhatsApp cevap motoru · subeId: mesajın geldiği numaranın şubesi
 // tur: "cevap" (bot cevapladı) · "ekibe" (stoğu bilmiyor, ekibe sorulmalı) · "devret" (insana bırak)
-function musteriCevabi(d, metin, { subeId, fiyat = true, simdi = new Date() } = {}) {
-  const t = " " + sade(metin).replace(/['’`]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ") + " ";
+// ilk: müşterinin bugünkü ilk mesajı mı (selamla başlanır) · baglam: önceki mesajda sorulan cihaz ({ model, hafiza })
+function musteriCevabi(d, metin, { subeId, fiyat = true, simdi = new Date(), ilk = true, baglam = null } = {}) {
+  const t = botMetni(metin);
   const subeler = Object.values(d.subeler).filter((s) => s.aktif);
   const bu = d.subeler[subeId] || subeler[0];
   const diger = subeler.filter((s) => s.id !== bu?.id);
   const bot = botAyar(d);
+  const ta = taksitAyar(d);
   const bilinmiyor = stokBilinmiyorMu(d); // stok başka programda: bot her cihazı bilmez, bilmediğini ekibe sorar
-  const devret = (neden) => ({ tur: "devret", anlasildi: false, neden, metin: "", cihazlar: [] });
-  const cevap = (govde, cihazlar = []) => ({ tur: "cevap", anlasildi: true, metin: govde, cihazlar });
-  // Pazarlık panele düşmez: nazik sabit cevap, indirim sözü yok
-  if (RE.pazarlik.test(t) && !RE.sikayet.test(t)) return { ...cevap(BOT_METIN.pazarlik), pazarlik: true };
-  if (RE.sikayet.test(t)) return devret("Şikâyet, iade veya arıza");
-  if (RE.servis.test(t)) {
-    const ss = servisSubesi(d);
-    // Teknik servis: fiyat verilmez, servis veren şubenin künyesi gider
-    if (ss) return cevap(`${BOT_METIN.servis.replace("{sube}", ss.ad)}\n\n${subeKunyesi(ss)}\n\n${KUNYE_KAPANIS}`);
-    return devret("Servis / tamir sorusu");
-  }
-  const parcalar = [];
-  let bilgi = false;
-  // Takas / cihaz satmak: kendi telefonundan bahsediyor, stok listeleme
-  if (RE.takas.test(t)) return cevap(`Merhabalar efendim 🌷 Takas ve cihaz alımında değerlendirmeyi cihazı görerek yapıyoruz 🤝 ${bu?.ad || ""} mağazamıza uğrarsanız ekip arkadaşlarımız hemen fiyat verir 🙂\n\n${subeKunyesi(bu)}\n\n${KUNYE_KAPANIS}`);
-  if (RE.kargo.test(t)) { parcalar.push("Kargo ve il dışına gönderimimiz yok efendim 🙏 Yalnızca İstanbul içinde elden teslim yapıyoruz."); bilgi = true; }
-  const konumIste = RE.konum.test(t);
-  if (!konumIste && RE.saat.test(t)) { parcalar.push(`Çalışma saatlerimiz efendim 🕙\n${subeler.map((s) => `*${s.ad}:* ${s.saat || "—"}`).join("\n")}`); bilgi = true; }
-  if (konumIste) bilgi = true;
-  if (RE.garanti.test(t) && !parcalar.length) { parcalar.push("İkinci el cihazlarımızda 1 ay dükkân garantimiz var efendim ✅ Sıfır cihazlar Apple Türkiye garantilidir."); bilgi = true; }
-  if (RE.odeme.test(t)) { parcalar.push(d.ayar.taksitMetni || "Nakit, kredi kartı ve havale/EFT ile ödeme alıyoruz efendim 💳"); bilgi = true; }
+  const saIle = /^ ?(sa|s a|sa as|selamun aleykum|selamin aleykum|selamunaleykum)( |$)/.test(t);
+  const selamla = (govde) => (ilk ? `${saIle ? "Aleyküm selam" : "Merhabalar"} efendim 🌷 ${govde}` : govde);
+  const cevap = (govde, cihazlar = [], ek = {}) => ({ tur: "cevap", anlasildi: true, neden: "", metin: tekEfendim(selamla(govde)), cihazlar, ...ek });
+  const devret = (neden, bilgi = "") => ({ tur: "devret", anlasildi: false, neden, metin: "", cihazlar: [], bilgi: bilgi ? tekEfendim(selamla(bilgi)) : "" });
+  const telefonlar = subeler.filter((s) => s.telefon).map((s) => `📞 ${s.ad}: ${telefonGoster(s.telefon)}`).join("\n");
+  const kunyeli = (govde, ...s) => `${govde}\n\n${s.filter(Boolean).map(subeKunyesi).join("\n\n")}\n\n${KUNYE_KAPANIS}`;
 
+  // --- stok yardımcıları
   const stokta = botStogu(d, simdi);
-  const listele = (dizi) => dizi.sort((a, b) => (a.etiket || 0) - (b.etiket || 0)).slice(0, 4).map(cihazSatiri).join("\n");
-  const subeyeGore = (dizi, baslikBu, baslikDiger) => {
-    const burada = dizi.filter((c) => c.subeId === bu?.id || (c.vitrin && !c.subeId));
-    if (burada.length) return `${baslikBu}\n${listele(burada)}`;
-    const orada = diger.map((s) => [s, dizi.filter((c) => c.subeId === s.id)]).find(([, x]) => x.length);
-    if (orada) return `${baslikDiger(orada[0])}\n${listele(orada[1])}\n\n${subeKunyesi(orada[0])}`;
+  const telefonlarStok = stokta.filter(telefonMu);
+  const buSubede = (c) => c.subeId === bu?.id || (c.vitrin && !c.subeId);
+  const fiyatSirala = (a) => [...a].sort((x, y) => (x.etiket || 0) - (y.etiket || 0));
+  const satirlar = (dizi, n = 4) => {
+    const say = new Map();
+    for (const c of fiyatSirala(dizi)) { const k = cihazSatiri(c); say.set(k, (say.get(k) || 0) + (c.adet || 1)); }
+    return [...say].slice(0, n).map(([k, x]) => (x > 1 && !/ adet\)?$/.test(k) ? `${k} (${x} adet)` : k)).join("\n");
+  };
+  const fazlasi = (dizi, n = 4) => (dizi.length > n ? `\n_(Toplam ${dizi.length} seçenek var; hafıza ya da renk yazarsanız daraltayım.)_` : "");
+  // Bu şubede varsa onu, yoksa diğer şubeyi (künyesiyle) gösterir
+  const subeyeGore = (dizi, baslikBu, n = 4, kuyruk = "") => {
+    const burada = dizi.filter(buSubede);
+    if (burada.length) return { metin: `${baslikBu}\n${satirlar(burada, n)}${fazlasi(burada, n)}${kuyruk ? "\n\n" + kuyruk : ""}`, cihazlar: burada };
+    for (const s of diger) {
+      const orada = dizi.filter((c) => c.subeId === s.id);
+      if (orada.length) return { metin: `${bu?.ad} mağazamızda şu an yok efendim, ama ✨ *${s.ad} mağazamızda* var:\n${satirlar(orada, n)}${fazlasi(orada, n)}${kuyruk ? "\n\n" + kuyruk : ""}\n\n${subeKunyesi(s)}`, cihazlar: orada, sube: s };
+    }
     return null;
   };
+  const modelOzeti = (dizi) => {
+    const g = new Map();
+    for (const c of dizi) { const x = g.get(c.model) || { model: c.model, marka: c.marka, min: Infinity, n: 0 }; if (c.etiket) x.min = Math.min(x.min, c.etiket); x.n += c.adet || 1; g.set(c.model, x); }
+    return [...g.values()].sort((a, b) => modelSira(a.model) - modelSira(b.model) || a.min - b.min)
+      .map((x) => `• ${x.marka && x.marka !== "Apple" && !sade(x.model).startsWith(sade(x.marka)) ? x.marka + " " : ""}${x.model} — ${x.min < Infinity ? tl(x.min) + "'den" : "fiyat için yazın"}${x.n > 1 ? ` (${x.n} seçenek)` : ""}`).join("\n");
+  };
   const ekibe = (soru, ek = "", cihazlar = []) => ({ tur: "ekibe", anlasildi: true, neden: "Stokta mı bilinmiyor", metin: "", soru,
-    bekletme: [bot.bekletmeMetni, ek, ...parcalar].filter(Boolean).join("\n\n"), cihazlar });
+    bekletme: tekEfendim([ilk ? bot.bekletmeMetni : "Hemen kontrol edip size dönüyorum efendim 🙏", ek, ...parcalar].filter(Boolean).join("\n\n")), cihazlar });
+  const taksitNotu = `💳 Kredi kartına ${ta.secenekler.join(", ").replace(/, (\d+)$/, " ve $1")} taksit yapılabiliyor.`;
 
-  const s = soruCoz(metin);
+  // --- öncelikli konular: bunlarda stok listelenmez
+  if (RE.ingilizce.test(t) && !/ (var|mi|mı|ne|kac|fiyat|merhaba|selam) /.test(t)) {
+    const s0 = soruCoz(metin);
+    const v = s0.model ? telefonlarStok.filter((c) => sade(c.model) === sade(s0.model)) : [];
+    if (v.length) return { tur: "cevap", anlasildi: true, neden: "", metin: `Hello 🌷 Yes, we have ${s0.model}:\n${satirlar(v)}\nPrices are in Turkish lira. Feel free to ask anything 🙂`, cihazlar: v };
+    return { tur: "cevap", anlasildi: true, neden: "", metin: `Hello 🌷 Welcome to ${d.ayar?.magaza?.ad || "our store"} (${subeler.map((s) => s.ad).join(" & ")}, Istanbul). Which iPhone model and storage are you looking for? 🙂`, cihazlar: [] };
+  }
+  const sikayetSorusu = / (sorun|problem|ariza)(si|su)? (var mi|varmi|yok mu|olur mu|cikar mi|cikarsa|olursa) /.test(t);
+  const bizdenAldi = /aldigim|aldim|aldik|aldiginiz|sizden|satin al|aldiktan|sattiginiz/.test(t);
+  if ((RE.sikayet.test(t) && !sikayetSorusu && (bizdenAldi || !RE.servis.test(t))) || / (iade|sikayet|parami geri|parayi geri|geri istiyorum|dolandir\w*|kandir\w*|rezalet|tuketici|avukat) /.test(t)) return devret("Şikâyet, iade veya arıza");
+  if (RE.pazarlik.test(t)) return { ...cevap(BOT_METIN.pazarlik), pazarlik: true };
+  if (RE.kimlik.test(t)) return cevap(`Ben ${d.ayar?.magaza?.ad ? ilgiEki(d.ayar.magaza.ad) : "mağazamızın"} dijital asistanıyım efendim 😊 Stok, fiyat ve adres konularında 7/24 yardımcı oluyorum, gerisinde ekip arkadaşlarımız devreye giriyor 🙏 Hangi modele bakıyorsunuz?`);
+  if (RE.numara.test(t)) return cevap(`Tabii efendim 🙂 Bize şu numaralardan ulaşabilirsiniz:\n${telefonlar}\nBuradan yazmaya da devam edebilirsiniz 🌷`);
+  if (RE.insan.test(t)) return devret("Ekipten dönüş istiyor", `Tabii efendim 🙏 Mesajınızı ekip arkadaşlarımıza ilettim, en kısa sürede size dönüş yapacaklar 🌷${telefonlar ? `\nDilerseniz bizi doğrudan da arayabilirsiniz:\n${telefonlar}` : ""}`);
+  if (RE.ses.test(t)) return cevap("Sesli mesajları ekip arkadaşlarımız dinleyip dönüş yapıyor efendim 🙏 Yazarak sorarsanız hemen yardımcı olabilirim 🙂");
+  if (RE.yurtdisi.test(t) && !RE.kargo.test(t)) return cevap("Yurtdışı cihaz alım satımı ve IMEI kayıt işlemi yapmıyoruz efendim 🙏 Mağazamızdaki tüm cihazlar Türkiye kayıtlıdır ✅");
+  // Takas / cihazını satmak: fiyat verilmez, stok listelenmez
+  const kendiCihazi = /elimde|elimdeki|benim|verip|versem|verirsem|vereyim|verirsiniz|verir misiniz|takasta|telefonumu|cihazimi|satmak|satiyorum|satsam|satacag|satarim|kaca alir|alir misiniz|alirmisiniz|aliyor musunuz|aliyormusunuz|alim yap|alimi yap|alim var|alim oluyor|bozdur/.test(t);
+  const satinAlma = / (var mi|varmi|ne kadar|fiyat|fiyati|kac para|kaca|bakiyorum|almak istiyorum|lazim) /.test(t);
+  const takasSat = RE.takasSat.test(t) && !(RE.odeme.test(t) && !/takas|sat/.test(t)) && (kendiCihazi || !satinAlma);
+  if (takasSat) {
+    if (/ airpods? | kulaklik /.test(t)) return cevap("Maalesef AirPods alımı yapmıyoruz efendim 🙏 Cihaz alımını yalnızca telefonlarda yapıyoruz.");
+    if (/ (ipad|tablet|apple watch|watch|saat|macbook|bilgisayar) /.test(t)) return cevap(`Cihaz alımı modele göre değişiyor efendim 🙏 En doğru bilgiyi ekip arkadaşlarımız verir, lütfen bizi arayın 😊${bu?.telefon ? `\n📞 ${telefonGoster(bu.telefon)}` : ""}`);
+    if (/yurt ?disi/.test(t)) return cevap("Yurtdışı cihaz alım satımı yapmıyoruz efendim 🙏 Yalnızca Türkiye kayıtlı telefonlarla çalışıyoruz.");
+    return cevap(kunyeli(`Takas ve cihaz alımında değerlendirmeyi cihazı görerek yapıyoruz efendim 🤝 ${bu?.ad || ""} mağazamıza uğrarsanız ekip arkadaşlarımız hemen fiyat verir 🙂`, bu));
+  }
+  if (RE.servis.test(t) && !/ degisen /.test(t)) {
+    const ss = servisSubesi(d);
+    // Teknik servis: fiyat verilmez, servis veren şubenin künyesi gider
+    if (ss) return cevap(kunyeli(BOT_METIN.servis.replace("{sube}", ss.ad), ss));
+    return devret("Servis / tamir sorusu");
+  }
+  if (RE.ayirt.test(t)) return cevap("Ayırtma ve kapora işlemimiz yok efendim 🙏 Cihazlar satışta olduğu için, gelmeden önce yazarsanız durduğunu hemen kontrol ederiz 🙂");
+  if (RE.fotoIste.test(t) && !RE.kamera.test(t.replace(/fotograf (atar|gonder|at )/, ""))) return devret("Fotoğraf/video isteği", "Tabii efendim 🙏 İsteğinizi ekip arkadaşlarımıza ilettim, en kısa sürede size dönüş yapacaklar 🌷");
+  if (RE.gorme.test(t) && !soruCoz(metin).model) return cevap(`Tabii efendim 🌷 Cihazları mağazamızda yakından görüp inceleyebilirsiniz 🙂${bu?.saat ? `\n🕙 ${bu.ad}: ${bu.saat}` : ""}`);
+
+  // --- bilgi parçaları (stok cevabıyla birlikte de gidebilir)
+  const parcalar = [];
+  let bilgi = false;
+  if (RE.takasSoru.test(t)) { parcalar.push("🤝 Takas da yapıyoruz; cihazınızı mağazada görerek değerlendiriyoruz."); bilgi = true; }
+  if (RE.kargo.test(t)) {
+    parcalar.push(`Kargo ve il dışına gönderimimiz yok efendim 🙏 Yalnızca İstanbul içinde elden teslim yapıyoruz.${/teslim|kurye|eve |ayni gun/.test(t) && bu?.telefon ? ` Teslimat detayları için bizi arayabilirsiniz: 📞 ${telefonGoster(bu.telefon)}` : ""}`);
+    bilgi = true;
+  }
+  const konumIste = RE.konum.test(t) || subeler.some((s2) => new RegExp(` ${sade(s2.ad).replace(/[^a-z0-9]/g, "")}(de|da|te|ta)? (misiniz|misin|mi |subesi|subeniz|magaza)`).test(t));
+  if (RE.saat.test(t) && !konumIste) {
+    const durum = / (su an|bugun|simdi)/.test(t) && bu?.saat ? acikMi(bu.saat, simdi) : null;
+    const ust = durum ? (durum.acik ? `Şu an açığız efendim 🌷 ${bu.ad} mağazamız bugün ${durum.kapanis}'a kadar açık.` : `Şu an kapalıyız efendim 🙏 ${bu.ad} mağazamız ${durum.acilis}'da açılıyor.`) : "Çalışma saatlerimiz efendim 🕙";
+    parcalar.push(`${ust}\n${subeler.map((s) => `🕙 *${s.ad}:* ${s.saat || "—"}`).join("\n")}${/bayram|tatil/.test(t) ? "\nBayram ve resmî tatillerde saatler değişebilir; gelmeden önce aramanızı rica ederiz 🙏" : ""}`);
+    bilgi = true;
+  }
+  if (konumIste) bilgi = true;
+  if (RE.garanti.test(t)) { parcalar.push("İkinci el cihazlarımızda 1 ay dükkân garantimiz var efendim ✅ Bu sürede bir sorun olursa mağazamıza getirmeniz yeterli, ekip arkadaşlarımız ilgilenir. Sıfır cihazlar 2 yıl Apple Türkiye garantilidir."); bilgi = true; }
+  if (RE.fatura.test(t)) { parcalar.push(/kurumsal|sirket|firma/.test(t) ? "Evet efendim, şirketler için kurumsal fatura kesiyoruz 🧾 Fatura bilgilerinizi ekip arkadaşlarımıza iletmeniz yeterli." : "Sıfır cihazlarımız faturalıdır efendim 🧾 İkinci el cihazlarda fatura olmuyor; şirketler için kurumsal fatura kesebiliyoruz."); bilgi = true; }
+  if (RE.orijinal.test(t)) { parcalar.push("Tüm cihazlarımız orijinal ve Türkiye kayıtlıdır efendim ✅ Yurtdışı cihaz alıp satmıyoruz; IMEI kaydını mağazada e-Devlet'ten birlikte kontrol edebilirsiniz."); bilgi = true; }
+  if (RE.icloud.test(t)) { parcalar.push("Sattığımız cihazların iCloud hesabı kapalıdır ve operatör kilidi yoktur efendim ✅ Teslimde cihazı birlikte açıp kontrol edebilirsiniz."); bilgi = true; }
+  if (RE.kutu.test(t)) {
+    const adaptor = stokta.find((c) => !telefonMu(c) && /adaptor/.test(sade(c.model))) || Object.values(d.urunler || {}).find((u) => u.aktif !== false && /adaptor/.test(sade(u.ad)));
+    parcalar.push(`Sıfır cihazlar kutusunda kablosuyla gelir efendim 🔌 Apple artık kutuya adaptör koymuyor. İkinci el cihazlarda kutulu olanları listede “kutulu” diye belirtiyoruz.${adaptor ? ` Adaptör isterseniz ${adaptor.model || adaptor.ad} ${tl(adaptor.etiket || adaptor.satis)}.` : ""}`);
+    bilgi = true;
+  }
+  if (RE.yenilenmis.test(t)) {
+    const yen = telefonlarStok.filter((c) => c.durum === "yenilenmis");
+    parcalar.push(yen.length ? `Yenilenmiş cihazlarımız efendim:\n${satirlar(yen)}` : "Stoğumuzda sıfır (kapalı kutu) ve ikinci el cihazlar var efendim 📱 Yenilenmiş, outlet ya da teşhir cihazımız şu an yok 🙏");
+    bilgi = true;
+  }
+  // Ödeme / taksit / vade
+  let taksitSorusu = false;
+  if (RE.odeme.test(t)) {
+    taksitSorusu = /\d+ ?taksit|taksitle|taksitli|taksit(te|i)? (ne kadar|kac|aylik)|aylik|vade|ayda (ne kadar|kac)|taksit tutar/.test(t);
+    const istenenN = Number((t.match(/ (\d{1,2}) ?taksit/) || [])[1]) || null;
+    if (/senet|elden taksit|kredi ile|alisveris kredi|kredi cek|krediyle/.test(t)) parcalar.push(`Senet, elden taksit ve alışveriş kredisiyle satışımız yok efendim 🙏 ${odemeMetni(d).replace(/^Evet efendim, /, "").replace(/^./, (c) => c.toLocaleUpperCase("tr"))}`);
+    else if (/kartim yok|kredi kartim yok|kart yok|limit/.test(t)) parcalar.push(`Kredi kartı olmadan nakit ya da havale/EFT ile ödeme yapabilirsiniz efendim 🙂 Taksit yalnızca kredi kartına yapılabiliyor.`);
+    else if (/iki karta|2 karta|bolebilir|bolerek|parcali/.test(t)) return devret("Ödeme sorusu (iki kart)", `Ödemeyi iki karta bölme konusunu ekip arkadaşlarımıza ilettim efendim 🙏 En kısa sürede size dönüş yapacaklar. Bu arada kredi kartına ${ta.secenekler.join(", ")} taksit yapabildiğimizi belirteyim 💳`);
+    else if (istenenN && !ta.secenekler.includes(istenenN)) parcalar.push(`Kredi kartına en fazla ${Math.max(...ta.secenekler)} taksit yapabiliyoruz efendim 🙏 Seçeneklerimiz ${ta.secenekler.join(", ")} taksit; vade farkı aylık ${yuzde(ta.oran)}.`);
+    else if (/banka|bonus|world|axess|maximum|cardfinans|paraf|bankkart|her kart|tum kart/.test(t)) parcalar.push(`Banka fark etmiyor efendim 💳 Tüm kredi kartlarına ${ta.secenekler.join(", ")} taksit yapabiliyoruz; vade farkı aylık ${yuzde(ta.oran)}.`);
+    else if (/pesin|tek cekim/.test(t) && !taksitSorusu) parcalar.push("Yazdığımız fiyatlar peşin fiyatlarımızdır efendim 🙂 Taksitte aylık vade farkı ekleniyor.");
+    else if (taksitSorusu) parcalar.push(`__TAKSIT__${istenenN || ""}`);
+    else parcalar.push(odemeMetni(d));
+    bilgi = true;
+  }
+  // Taksit tutarı: cihaz belliyse hesaplanır, değilse oranlar yazılır
+  const taksitYaz = (cihazlar) => {
+    const i = parcalar.findIndex((p) => p.startsWith("__TAKSIT__"));
+    if (i < 0) return;
+    const n = Number(parcalar[i].slice(10)) || null;
+    const fiyatli = fiyatSirala(cihazlar.filter((c) => c.etiket));
+    if (!fiyatli.length) { parcalar[i] = `Kredi kartına ${ta.secenekler.join(", ")} taksit yapabiliyoruz efendim 💳 ${vadeOzeti(d)}\nHangi cihaza bakıyorsanız taksit tutarını hemen hesaplayayım 🙂`; return; }
+    if (n && fiyatli.length > 1) parcalar[i] = `💳 ${n} taksitte aylık tutarlar efendim (vade farkı aylık ${yuzde(ta.oran)}, banka fark etmez):\n${fiyatli.slice(0, 4).map((c) => { const x = taksitHesapla(c.etiket, ta).find((y) => y.n === n) || taksitHesapla(c.etiket, { ...ta, secenekler: [n] })[0]; return `• ${c.model}${c.renk ? " " + c.renk.split(" (")[0] : ""} · ${c.hafiza}${c.pil && c.durum !== "sifir" ? ` · pil %${c.pil}` : ""} (${tl(c.etiket)}): aylık *${tl(x.aylik)}*`; }).join("\n")}`;
+    else parcalar[i] = `💳 ${fiyatli[0].model}${fiyatli[0].renk ? " " + fiyatli[0].renk.split(" (")[0] : ""} · ${fiyatli[0].hafiza} (${tl(fiyatli[0].etiket)}) için taksit seçenekleri efendim, vade farkı aylık ${yuzde(ta.oran)} (banka fark etmez):\n${taksitSatirlari(d, fiyatli[0].etiket, n)}${fiyatli.length > 1 ? "\nDiğer seçenekler için de hesaplayabilirim 🙂" : ""}`;
+  };
+  const kapat = (govde, cihazlar = [], son = "") => { taksitYaz(cihazlar); return cevap([govde, ...parcalar, son].filter(Boolean).join("\n\n"), cihazlar); };
+  const soruSonu = () => `${parcalar.some((p) => /taksit/i.test(p)) ? "" : taksitNotu + "\n"}Hangisiyle ilgilenirsiniz? 🙂`;
+
+  // --- cihaz: model, devam sorusu (baglam), eski model, seri, Android, aksesuar, bütçe, öneri, filtre
+  let s = soruCoz(metin);
+  const kapanis = kapanisTuru(t);
+  const TAKIP = / (fiyat|fiyati|kac|kaca|ne kadar|var mi|varmi|mevcut|renk|rengi|renkleri|gb|hafiza|pil|pili|batarya|sarj|sifir|ikinci el|degisen|kozmetik|kozmetig|cizik|durumu|temiz|kutu|kutusu|kutulu|fatura|faturasi|garanti|garantisi|orijinal|orjinal|kayitli|ucuz|ucuzu|uygun|hangisi|hangisini|oner|tavsiye|taksit|taksitle|vade|aylik|olani|olan|baska|diger|gelsem|aksam|yarin|\d{2,3}|siyah|beyaz|mavi|kirmizi|mor|pembe|yesil|sari|gri|gumus|altin|turuncu|lacivert|bordo)/;
+  const devam = !s.model && !!baglam?.model && TAKIP.test(t) && !kapanis && !RE.android.test(t) && !RE.aksesuar.test(t) && !(RE.saat.test(t) && !/ (gelsem|aksam gel)/.test(t)) && !konumIste;
+  if (devam) s = { ...s, model: baglam.model, hafiza: s.hafiza || (/ (\d{2,3}|gb|hafiza) /.test(t) ? null : baglam.hafiza || null) };
+  const modeller = modelleriBul(metin);
+  if (modeller.length >= 2) {
+    // Karşılaştırma: iki modelin seçenekleri yan yana
+    const bloklar = modeller.slice(0, 2).map((m) => { const v = telefonlarStok.filter((c) => c.model === m); const b = v.filter(buSubede); const g = b.length ? b : v; return g.length ? `*${m}*\n${satirlar(g, 2)}` : `*${m}*: şu an stoğumuzda yok 🙏`; });
+    return kapat(`İki modelin elimizdeki seçenekleri efendim 📱\n\n${bloklar.join("\n\n")}\n\nKamera, pil ya da bütçe önceliğinizi yazarsanız karar vermenize yardımcı olayım 🙂`, telefonlarStok.filter((c) => modeller.includes(c.model)));
+  }
   if (s.model) {
-    const ayni = stokta.filter((c) => sade(c.model) === sade(s.model));
-    const tam = ayni.filter((c) => (!s.hafiza || c.hafiza === s.hafiza) && (!s.durum || (c.vitrin && !c.durum) || c.durum === s.durum) && (!s.renk || sade(c.renk).includes(sade(s.renk.halk)) || sade(c.renk).includes(sade(s.renk.apple))));
+    const ayni = telefonlarStok.filter((c) => sade(c.model) === sade(s.model));
+    let tam = ayni.filter((c) => (!s.hafiza || c.hafiza === s.hafiza) && (!s.durum || (c.vitrin && !c.durum) || c.durum === s.durum) && (!s.renk || sade(c.renk).includes(sade(s.renk.halk)) || sade(c.renk).includes(sade(s.renk.apple))));
+    const istek = [[/ kutulu| kutusu (olsun|olan)/, (c) => c.kutu || c.durum === "sifir"], [/ degisen(i)? (olmasin|olmayan|yok)| degisensiz| orijinal parca/, (c) => c.durum === "sifir" || (Array.isArray(c.degisen) && !c.degisen.length)], [/ pil(i)? (iyi|yuksek|saglam)/, (c) => c.durum === "sifir" || (c.pil || 0) >= 85]];
+    for (const [re, f] of istek) if (re.test(t)) { const x = tam.filter(f); if (x.length) tam = x; }
     const istenen = [s.model, s.renk?.ad, s.hafiza, s.durum ? DURUMLAR[s.durum].toLocaleLowerCase("tr") : ""].filter(Boolean).join(" ");
-    let govde = subeyeGore(tam, `Merhabalar efendim 😊 Evet, ${bu?.ad} mağazamızda ${istenen} mevcut:`, (o) => `Merhabalar efendim, ${bu?.ad} mağazamızda şu an yok ama ✨ *${o.ad} mağazamızda mevcut:*`);
-    if (!govde) {
+    const hedef = tam.length ? tam : ayni;
+    const buradaki = hedef.filter(buSubede).length ? hedef.filter(buSubede) : hedef;
+    // Cihazın tek bir özelliği soruluyor ("pili kaç", "değişen var mı"): önceki mesajdaki ya da mesajda yazan cihaz
+    const odak = devam || / (pil|pili|batarya|bataryasi)( durumu| sagligi)? (kac|ne|nasil|yuzde)| (hangi renk|renk(ler|leri)? (ne|neler|var mi)|rengi ne)| (kac gb|hangi gb|hafiza secenek)| degisen( parca)?( var mi| varmi| durumu| ne)| (kutusu var mi|kutulu mu|kutu durumu)| (kozmetik\w*|cizik\w* var mi|durumu nasil)| (hangisini oner\w*|hangisi daha iyi|hangisini alayim)/.test(t);
+    if (odak && hedef.length) {
+      const liste = fiyatSirala(buradaki).slice(0, 4);
+      // Yalnızca taksit/garanti/fatura gibi bilgi sorusu: cihazları yeniden listelemeden cevapla
+      if (devam && bilgi && parcalar.length && !/ (kutu|kutusu|kutulu) /.test(t)) return kapat("", buradaki);
+      const ad = (c, pil = true) => `📱 ${c.model}${renkYaz(c.renk)} · ${c.hafiza}${pil && c.pil && c.durum !== "sifir" ? ` · pil %${c.pil}` : ""}${c.etiket ? ` — ${tl(c.etiket)}` : ""}`;
+      const sifirMi = (c) => c.durum === "sifir";
+      if (/ (pil|pili|batarya|sarj) /.test(t)) return kapat(`${s.model} pil durumları efendim 🔋\n${liste.map((c) => `${ad(c, false)} · ${sifirMi(c) ? "sıfır, pil %100" : c.pil ? `pil %${c.pil}` : "pil bilgisi için yazın"}`).join("\n")}`, liste);
+      if (/ (renk|rengi|renkleri|renkler) /.test(t) && !s.renk) { const r = [...new Set(hedef.map((c) => c.renk).filter(Boolean))]; return kapat(`${s.model} için renk seçeneklerimiz efendim 🎨\n${r.map((x) => `${renkEmoji(x) || "•"} ${x}`).join("\n")}\nHangi rengi tercih edersiniz? 🙂`, hedef); }
+      if (/ (kac gb|hangi gb|hafiza|kac gigabayt|gb lik|gblik|gb var)/.test(t) && !s.hafiza) { const h = [...new Set(buradaki.map((c) => c.hafiza).filter(Boolean))].sort((a, b) => parseInt(a) * (/TB/.test(a) ? 1024 : 1) - parseInt(b) * (/TB/.test(b) ? 1024 : 1)); return kapat(`${s.model} için hafıza seçeneklerimiz efendim: ${h.join(", ")} 💾\n${satirlar(buradaki)}`, buradaki); }
+      if (/ degisen /.test(t)) return kapat(`${s.model} değişen parça durumu efendim 🔧\n${liste.map((c) => `${ad(c)} · ${sifirMi(c) ? "sıfır, değişen parça yok" : Array.isArray(c.degisen) ? (c.degisen.length ? `değişen: ${c.degisen.join(", ").toLocaleLowerCase("tr")}` : "değişen parça yok") : "bilgi için yazın"}`).join("\n")}`, liste);
+      if (/ (kutu|kutusu|kutulu) /.test(t)) return (parcalar.length = 0), kapat(`${s.model} kutu durumu efendim 📦\n${liste.map((c) => `${ad(c)} · ${sifirMi(c) ? "sıfır, kapalı kutu" : c.kutu ? "kutulu" : "kutusuz"}`).join("\n")}`, liste);
+      if (/ (kozmetik|kozmetig\w*|cizik\w*|temiz mi|durumu|kasasi|ekrani nasil) /.test(t)) return kapat(`${s.model} kozmetik durumları efendim ✨\n${liste.map((c) => `${ad(c)} · ${sifirMi(c) ? "sıfır" : c.kozmetik != null ? kozmetikSoz(c.kozmetik) : "bilgi için yazın"}`).join("\n")}`, liste);
+      if (/ (en ucuz|ucuzu|en uygun) /.test(t)) return kapat(`En uygun ${s.model} seçeneğimiz efendim 🙂\n${cihazSatiri(fiyatSirala(buradaki)[0])}`, [fiyatSirala(buradaki)[0]]);
+      if (/ (oner|tavsiye|hangisi|hangisini|mantikli) /.test(t)) {
+        const puan = (c) => (c.durum === "sifir" ? 100 : c.pil || 0) - (c.degisen?.length ? 15 : 0) + (c.kozmetik || 8) * 2;
+        const sec = [...buradaki].sort((a, b) => puan(b) - puan(a) || (a.etiket || 0) - (b.etiket || 0))[0];
+        return kapat(`Karar tabii ki sizin efendim 🙏 ${sec.durum === "sifir" ? "Sıfır olduğu için şunu gönül rahatlığıyla söyleyebilirim:" : "Değişen parçası ve pil durumu en iyi olanı şu:"}\n${cihazSatiri(sec)}\nBütçeniz farklıysa yazın, ona göre bakalım 🙂`, [sec]);
+      }
+      if (/ (gelsem|gelebilir|gelirsem|ugrasam|aksam|yarin) /.test(t) && !/ (fiyat|kac|var mi) /.test(t)) return kapat(`Tabii efendim, bekleriz 🌷${bu?.saat ? ` ${bu.ad} mağazamız: ${bu.saat}.` : ""} Gelmeden önce yazarsanız cihazın durduğunu kontrol ederiz 🙂`);
+    }
+    let govde, gosterilen = null;
+    if (tam.length && parcalar.some((p) => p.startsWith("__TAKSIT__")) && tam.some(buSubede)) return kapat("", tam.filter(buSubede));
+    if (tam.length) {
+      const g = subeyeGore(tam, `${ilk ? "" : "Evet efendim, "}${bu?.ad} mağazamızda ${istenen} için şu seçenekler var 📱`, 4, parcalar.length ? "" : soruSonu());
+      govde = g.metin; gosterilen = g.cihazlar;
+      if (parcalar.length && !g.sube) return kapat(govde, gosterilen, soruSonu());
+    } else {
       const yok = yokBilgisi(d, s, simdi);
       // Bot bu cihazı bilmiyor: ekibe sor, müşteriye "bakıp dönüyorum" de (bildiği diğer seçenekleri de yaz)
-      if (!yok && bilinmiyor) return ekibe(soruOzeti(s), ayni.length ? `Şu an elimizde olan diğer ${s.model} seçenekleri:\n${listele(ayni)}` : "", ayni);
-      if (ayni.length) govde = subeyeGore(ayni, `Merhabalar efendim, ${istenen} şu an yok 🙏 ${bu?.ad} mağazamızdaki diğer ${s.model} seçenekleri:`, (o) => `Merhabalar efendim, ${istenen} şu an yok 🙏 ✨ *${o.ad} mağazamızda* şu ${s.model} seçenekleri var:`);
-      if (!govde) govde = yok || bilinmiyor
-        ? `Merhabalar efendim, ${istenen} şu an elimizde yok 🙏 Benzer bir model isterseniz yazabilirsiniz.`
-        : `Merhabalar efendim, ${s.model} şu an ${subeler.length > 1 ? "iki mağazamızda da" : "mağazamızda"} kalmadı 🙏 Benzer bir model isterseniz yazabilirsiniz.`;
+      if (!yok && bilinmiyor) return ekibe(soruOzeti(s), ayni.length ? `Şu an elimizde olan diğer ${s.model} seçenekleri:\n${satirlar(ayni)}` : "", ayni);
+      if (ayni.length) govde = subeyeGore(ayni, `${istenen} şu an yok efendim 🙏 ${bu?.ad} mağazamızdaki diğer ${s.model} seçenekleri:`)?.metin;
+      if (!govde) {
+        const sn = seriNo(s.model), pro = /Pro/.test(s.model);
+        const alt = fiyatSirala(telefonlarStok.filter((c) => c.marka === "Apple" || !c.marka).filter((c) => Math.abs(seriNo(c.model) - sn) <= 1 && /Pro/.test(c.model) === pro))
+          .sort((a, b) => Math.abs(seriNo(a.model) - sn) - Math.abs(seriNo(b.model) - sn) || (a.etiket || 0) - (b.etiket || 0));
+        const buAlt = alt.filter(buSubede);
+        govde = `Maalesef ${istenen} şu an ${subeler.length > 1 ? "iki mağazamızda da" : "mağazamızda"} yok efendim 🙏${(buAlt.length ? buAlt : alt).length ? `\nBenzer seçenek olarak şunlara bakabilirsiniz:\n${(buAlt.length ? buAlt : alt).slice(0, 3).map(cihazSatiri).join("\n")}` : "\nBenzer bir model isterseniz yazabilirsiniz 🙂"}`;
+      }
     }
-    parcalar.unshift(govde);
-    if (konumIste && !govde.includes("📍")) parcalar.push(subeKunyesi(bu));
-    return cevap(parcalar.join("\n\n"), tam.length ? tam : ayni);
+    if (konumIste && !govde.includes("📍")) parcalar.push(kunyeli("", bu).trim());
+    return kapat(govde, gosterilen || (tam.length ? tam : ayni));
+  }
+  // Satıştan kalkmış eski model (X, XR, 8 Plus…)
+  const eski = ESKI_MODEL.find(([re]) => re.test(t))?.[1];
+  if (eski) {
+    const alt = fiyatSirala(telefonlarStok.filter(buSubede)).slice(0, 3);
+    return kapat(`Maalesef ${eski} şu an elimizde yok efendim 🙏${alt.length ? `\nBenzer bütçede şunlara bakabilirsiniz:\n${alt.map(cihazSatiri).join("\n")}` : ""}`, alt);
+  }
+  // Yalnızca seri ("ip 18", "17 serisi") ya da "pro max var mı"
+  const seriM = t.match(/ (?:ip|iphone|ayfon)? ?(1[1-9]) (?!bin|gb|tb|taksit|ay |aylik|gun|tl|lira|yas|saat|dk|dakika|da |de |te |ta )/);
+  if ((seriM && (/ (ip|iphone|ayfon) /.test(t) || t.trim().split(" ").length <= 4)) || / pro ?max | promax /.test(t)) {
+    const v = telefonlarStok.filter((c) => (seriM ? seriNo(c.model) === Number(seriM[1]) : true) && (/ pro ?max | promax /.test(t) && !seriM ? /Pro Max/.test(c.model) : true));
+    if (v.length) {
+      const b = v.filter(buSubede);
+      return kapat(`${seriM ? `iPhone ${seriM[1]} serisinde` : "Pro Max modellerde"} ${b.length ? `${bu.ad} mağazamızda` : "mağazalarımızda"} şu seçenekler var efendim 📱\n${modelOzeti(b.length ? b : v)}\nHangisine bakıyorsunuz? Hafızasını da yazarsanız detayları göndereyim 🙂`, b.length ? b : v);
+    }
+    if (seriM && !bilinmiyor) return kapat(`Maalesef iPhone ${seriM[1]} serisinden şu an elimizde cihaz yok efendim 🙏 Başka bir model isterseniz yazabilirsiniz 🙂`);
   }
   if (RE.android.test(t)) {
-    const marka = ["samsung", "xiaomi", "redmi", "huawei", "oppo", "honor", "realme"].find((m) => t.includes(m) || (m === "samsung" && t.includes("galaxy")));
-    const liste = stokta.filter((c) => c.marka !== "Apple" && (!marka || sade(c.marka) === marka || (marka === "redmi" && sade(c.marka) === "xiaomi")));
-    const govde = subeyeGore(liste, `Merhabalar efendim 😊 ${bu?.ad} mağazamızda mevcut olanlar:`, (o) => `Merhabalar efendim, ${bu?.ad} mağazamızda yok ama ✨ *${o.ad} mağazamızda var:*`);
-    if (!govde && bilinmiyor) { const a = androidCoz(" " + t + " "); return ekibe(a ? { model: a.model, hafiza: soruCoz(metin).hafiza || "", renk: "", durum: "" } : null, "", []); }
-    parcalar.unshift(govde || "Merhabalar efendim, şu an bu markada stoğumuz yok 🙏 Ağırlıklı olarak iPhone çalışıyoruz.");
-    return cevap(parcalar.join("\n\n"), liste);
+    const MARKA = { samsung: "samsung", galaxy: "samsung", xiaomi: "xiaomi", redmi: "xiaomi", poco: "xiaomi", huawei: "huawei", oppo: "oppo", honor: "honor", realme: "realme", pixel: "google", google: "google", vivo: "vivo", oneplus: "oneplus" };
+    const anahtar = Object.keys(MARKA).find((m) => t.includes(" " + m + " ")) || (/ s2[0-9] | a[0-9]{2} /.test(t) ? "samsung" : / note ?1[0-9] /.test(t) ? "xiaomi" : null);
+    const marka = anahtar ? MARKA[anahtar] : null;
+    const kelimeler = t.trim().split(" ").filter((w) => /^[a-z]?\d+[a-z]*$|^(ultra|plus|pro|fe|lite|max|edge|fold|flip)$/.test(w) && !/^(128|256|512|64|1|2)$/.test(w));
+    const androidler = telefonlarStok.filter((c) => c.marka && c.marka !== "Apple");
+    const markada = androidler.filter((c) => !marka || sade(c.marka) === marka || sade(c.model).includes(marka));
+    const tam = kelimeler.length ? markada.filter((c) => kelimeler.every((w) => sade(c.model).replace(/\s+/g, " ").split(" ").some((x) => x === w || x.startsWith(w)))) : markada;
+    const MARKA_AD = { samsung: "Samsung", xiaomi: "Xiaomi", huawei: "Huawei", oppo: "Oppo", honor: "Honor", realme: "Realme", google: "Google Pixel", vivo: "Vivo", oneplus: "OnePlus" };
+    const ad = kelimeler.length ? `${MARKA_AD[marka] && marka !== "google" ? MARKA_AD[marka] + " " : ""}${kelimeler.map((w) => w.replace(/^./, (c) => c.toUpperCase())).join(" ")}` : MARKA_AD[marka] || "Android telefon";
+    if (tam.length) return kapat(subeyeGore(tam, `${bu?.ad} mağazamızda şu seçenekler var efendim 📱`, 4, taksitNotu).metin, tam);
+    if (bilinmiyor) { const a = androidCoz(" " + t + " "); return ekibe(a ? { model: a.model, hafiza: soruCoz(metin).hafiza || "", renk: "", durum: "" } : null, "", []); }
+    const elde = androidler.length ? `\nElimizdeki Android cihazlar:\n${satirlar(androidler.filter(buSubede).length ? androidler.filter(buSubede) : androidler)}` : "";
+    return kapat(`Maalesef ${ad} şu an elimizde yok efendim 🙏 Ağırlıklı olarak iPhone çalışıyoruz.${elde}`, androidler);
   }
-  if (RE.aksesuar.test(t)) {
-    const puan = (u) => sade(u.ad + " " + (u.kategori || "")).replace(/[()]/g, "").split(" ").filter((w) => w.length > 1 && t.includes(" " + w.replace(/s$/, ""))).length;
-    const adaylar = Object.values(d.urunler).filter((u) => u.aktif !== false && puan(u) > 0);
-    const enIyi = Math.max(0, ...adaylar.map(puan));
-    const urunler = adaylar.filter((u) => puan(u) === enIyi);
-    if (urunler.length) {
-      const satir = (u) => { const b = u.stok[bu?.id] || 0; const o = diger.find((x) => (u.stok[x.id] || 0) > 0); return `🎧 ${u.ad} — *${tl(u.satis)}* ${b > 0 ? `(${bu.ad} mağazamızda var)` : o ? `(✨ ${o.ad} mağazamızda var)` : "(şu an yok)"}`; };
-      parcalar.unshift(`Merhabalar efendim 😊\n${urunler.slice(0, 6).map(satir).join("\n")}`);
-      return cevap(parcalar.join("\n\n"));
-    }
-    const vit = stokta.filter((c) => c.vitrin && !modelBilgi(c.model) && puan({ ad: c.model }) > 0);
-    if (vit.length) { parcalar.unshift(`Merhabalar efendim 😊 Mevcut:\n${listele(vit)}`); return cevap(parcalar.join("\n\n"), vit); }
+  if (RE.aksesuar.test(t) && !RE.kutu.test(t)) {
+    const ESANLAM = [[/kulaklik/, "airpods"], [/sarj aleti|sarj cihaz|adaptor/, "adaptor"], [/type c|kablo/, "kablo"], [/temperli|ekran koruyucu|koruyucu cam|cam koruyucu/, "ekran koruyucu temperli"], [/kilif/, "kilif"]];
+    let tt = t;
+    for (const [re, k] of ESANLAM) if (re.test(t)) tt += k + " ";
+    const puan = (ad) => sade(ad).replace(/[()]/g, "").split(" ").filter((w) => w.length > 1 && !/^\d+$/.test(w) && tt.includes(" " + w.replace(/s$/, ""))).length + (sade(ad).split(" ").filter((w) => /^\d+$/.test(w) && t.includes(" " + w + " ")).length);
+    const adaylar = [
+      ...Object.values(d.urunler || {}).filter((u) => u.aktif !== false).map((u) => ({ ad: u.ad, fiyat: u.satis, stokBu: (u.stok?.[bu?.id] || 0) > 0, digerde: diger.find((x) => (u.stok?.[x.id] || 0) > 0) })),
+      ...[...new Map(stokta.filter((c) => !telefonMu(c)).map((c) => [sade(c.model), c])).values()].map((c) => ({ ad: c.model, fiyat: c.etiket, stokBu: stokta.some((x) => !telefonMu(x) && sade(x.model) === sade(c.model) && buSubede(x)), digerde: diger.find((s2) => stokta.some((x) => !telefonMu(x) && sade(x.model) === sade(c.model) && x.subeId === s2.id)) })),
+    ];
+    const en = / arac sarj/.test(t) ? 0 : Math.max(0, ...adaylar.map((u) => puan(u.ad)));
+    const uygun = en > 0 ? adaylar.filter((u) => puan(u.ad) === en) : [];
+    const ikon = (ad) => (/airpods|kulaklik/.test(sade(ad)) ? "🎧" : /kilif|koruyucu|temperli/.test(sade(ad)) ? "🛡️" : /sarj|adaptor|kablo|magsafe/.test(sade(ad)) ? "🔌" : "🛍️");
+    const satir = (u) => `${ikon(u.ad)} ${u.ad} — *${tl(u.fiyat)}*${u.stokBu ? "" : u.digerde ? ` (✨ ${u.digerde.ad} mağazamızda)` : " (şu an yok)"}`;
+    if (uygun.length) return kapat(`Aksesuarlarımızdan şunlar var efendim 🙂\n${uygun.slice(0, 6).map(satir).join("\n")}`);
     if (bilinmiyor) { const a = appleDigerCoz(t); return ekibe(a ? { model: a.model, hafiza: "", renk: "", durum: "" } : null); }
+    const ne = (t.match(/ (apple watch|akilli saat|ipad|tablet|macbook|airtag|powerbank|power bank|arac sarj|apple pencil)/) || [])[1] || "bu ürün";
+    const ADLAR = { "apple watch": "Apple Watch", "akilli saat": "akıllı saat", ipad: "iPad", tablet: "tablet", macbook: "MacBook", airtag: "AirTag", powerbank: "powerbank", "power bank": "powerbank", "arac sarj": "araç şarjı", "apple pencil": "Apple Pencil" };
+    return kapat(`Maalesef ${ADLAR[ne] || "bu ürün"} şu an elimizde yok efendim 🙏 Ağırlıklı olarak iPhone ve aksesuar satıyoruz.${adaylar.length ? `\nElimizdeki aksesuarlar:\n${adaylar.slice(0, 6).map(satir).join("\n")}` : ""}`);
   }
-  // Selam / kısa karşılama: cevapla
-  if (!bilgi && !konumIste && /^ ?(sa|sa as|selam|selamlar|slm|selamun aleykum|selamin aleykum|s a|merhaba|merhabalar|mrb|mrb lar|iyi gunler|iyi aksamlar|gunaydin|hayirli isler|kolay gelsin|hey|alo)( (abi|abla|hocam|kardes|efendim|usta))? ?$/.test(t)) {
-    const sa = /^ ?(sa|s a|sa as|selamun|selamin)/.test(t);
-    return { ...cevap(karsilamaMetni(bot, { sa })), selam: sa ? "sa" : "merhaba" };
+  // Bütçe, öneri ve özellik filtreleri (model belirtilmeden)
+  const butce = butceCoz(metin);
+  const durumF = / (sifir|kapali kutu) /.test(t) ? "sifir" : / (ikinci el|2 el|2el|kullanilmis) /.test(t) ? "ikinciel" : null;
+  const proF = / pro /.test(t) && !/ pro ?max /.test(t);
+  const temel = telefonlarStok.filter((c) => (!durumF || c.durum === durumF) && (!proF || /Pro/.test(c.model)));
+  const sec = (dizi) => { const b = dizi.filter(buSubede); return b.length ? { dizi: b, nerede: `${bu?.ad} mağazamızda`, neredeki: `${bu?.ad} mağazamızdaki` } : { dizi, nerede: "mağazalarımızda", neredeki: "mağazalarımızdaki" }; };
+  const buyukHarf = (x) => x.replace(/^./, (c) => c.toLocaleUpperCase("tr"));
+  const listeCevap = (baslik, dizi, n = 4, sirala = fiyatSirala) => {
+    const { dizi: x, nerede, neredeki } = sec(dizi);
+    return kapat(`${buyukHarf(baslik.replace("{nerede}", nerede).replace("{neredeki}", neredeki))}\n${sirala(x).slice(0, n).map(cihazSatiri).join("\n")}\n\n${taksitNotu}\nHangisiyle ilgilenirsiniz? 🙂`, x);
+  };
+  if (butce && !/ (taksit|aylik|vade) /.test(t)) {
+    const v = temel.filter((c) => c.etiket && c.etiket >= butce.min && c.etiket <= butce.max);
+    const yaz = butce.tur === "ara" ? `${tl(butce.min)} – ${tl(butce.max)} arası` : butce.tur === "alt" ? `${tl(butce.max)} altı` : butce.tur === "ust" ? `${tl(butce.min)} üstü` : `${tl(Math.round(butce.max / 1.05))} civarı`;
+    if (!v.length) { const yakin = fiyatSirala(temel).filter((c) => c.etiket).sort((a, b) => Math.abs(a.etiket - (butce.max === Infinity ? butce.min : butce.max)) - Math.abs(b.etiket - (butce.max === Infinity ? butce.min : butce.max))).slice(0, 3); return kapat(`${yaz} için şu an uygun cihazımız yok efendim 🙏${yakin.length ? `\nBütçenize en yakın seçenekler:\n${fiyatSirala(yakin).map(cihazSatiri).join("\n")}` : ""}`, yakin); }
+    const sirala = butce.tur === "ust" ? fiyatSirala : (a) => fiyatSirala([...a].sort((x, y) => y.etiket - x.etiket).slice(0, 4));
+    return listeCevap(`${yaz} için {nerede} şu seçenekler var efendim 📱`, v, 4, sirala);
   }
-  if (konumIste) parcalar.push(`Merhabalar efendim 🌷\n\n${subeKunyesi(bu)}${diger.length ? `\n\nDiğer mağazamız:\n${diger.map(subeKunyesi).join("\n\n")}` : ""}\n\n${KUNYE_KAPANIS}`);
-  if (bilgi) return cevap(parcalar.join("\n\n"));
+  if (RE.ucuz.test(t)) return listeCevap(`{neredeki} en uygun fiyatlı ${durumF === "sifir" ? "sıfır " : durumF === "ikinciel" ? "ikinci el " : ""}seçenekler efendim 📱`, temel);
+  if (/ en pahali /.test(t)) return listeCevap("{neredeki} en üst seviye seçenekler efendim 📱", temel, 4, (a) => [...a].sort((x, y) => (y.etiket || 0) - (x.etiket || 0)));
+  if (RE.yeni.test(t)) return listeCevap("{neredeki} en yeni modeller efendim 📱", temel, 4, (a) => [...a].sort((x, y) => modelSira(y.model) - modelSira(x.model) || (x.etiket || 0) - (y.etiket || 0)));
+  if (RE.kamera.test(t) && !/ (kamera tamir|kamera degis) /.test(t)) return listeCevap("Kamera ve performansta Pro modeller öne çıkıyor efendim 📸 {neredeki} seçenekler:", temel.filter((c) => /Pro/.test(c.model)), 4, (a) => [...a].sort((x, y) => modelSira(y.model) - modelSira(x.model) || (x.etiket || 0) - (y.etiket || 0)));
+  if (RE.pilIyi.test(t)) return listeCevap("Pil sağlığı en yüksek ikinci el cihazlarımız efendim 🔋 ({nerede}; sıfır cihazlarda pil %100)", temel.filter((c) => c.pil), 4, (a) => [...a].sort((x, y) => (y.pil || 0) - (x.pil || 0) || (x.etiket || 0) - (y.etiket || 0)));
+  if (RE.kucuk.test(t)) { const k = temel.filter((c) => /mini|SE|\de\b/.test(c.model)); if (k.length) return listeCevap("Kompakt (küçük ekranlı) seçeneklerimiz efendim 📱 {nerede}:", k); }
+  if (RE.buyuk.test(t)) return listeCevap("Büyük ekranlı seçeneklerimiz efendim 📱 {nerede}:", temel.filter((c) => /Max|Plus|Air/.test(c.model)));
+  // Özellik filtreleri: hafıza, renk, kutulu, pil, değişensiz
+  const hafF = s.hafiza;
+  const renkF = s.renk;
+  const kutuF = / kutulu | kutusuyla /.test(t);
+  const pilF = / pil(i)? (100|yuz) /.test(t);
+  const degisensizF = / (degisen(i)? (olmayan|yok)|degisensiz|degismemis|orijinal parca) /.test(t);
+  if (hafF || renkF || kutuF || pilF || degisensizF) {
+    const v = temel.filter((c) => (!hafF || c.hafiza === hafF) && (!renkF || sade(c.renk).includes(sade(renkF.halk)) || sade(c.renk).includes(sade(renkF.apple))) && (!kutuF || c.kutu || c.durum === "sifir") && (!pilF || c.pil === 100 || c.durum === "sifir") && (!degisensizF || (Array.isArray(c.degisen) && !c.degisen.length) || c.durum === "sifir"));
+    const ne = [hafF, renkF?.halk?.toLocaleLowerCase("tr"), kutuF ? "kutulu" : "", pilF ? "pili %100 olan" : "", degisensizF ? "değişen parçası olmayan" : ""].filter(Boolean).join(", ");
+    if (v.length) return listeCevap(`${ne.replace(/^./, (c) => c.toLocaleUpperCase("tr"))} seçeneklerimiz efendim 📱 ({nerede})`, v);
+    if (!bilinmiyor) return kapat(`Maalesef ${ne} cihazımız şu an yok efendim 🙏 Farklı bir seçenek isterseniz yazabilirsiniz 🙂`);
+  }
+  if (/ (kac gb|hangi gb|gblik|gb lik|hafiza secenek|en cok hafiza|en buyuk hafiza|hafizali)/.test(t)) {
+    const h = [...new Set(temel.map((c) => c.hafiza).filter(Boolean))].sort((a, b) => parseInt(a) * (/TB/.test(a) ? 1024 : 1) - parseInt(b) * (/TB/.test(b) ? 1024 : 1));
+    if (/ en (cok|buyuk) /.test(t)) { const en = h[h.length - 1]; return listeCevap(`En yüksek hafıza ${en} efendim 💾 {nerede} şu seçenekler var:`, temel.filter((c) => c.hafiza === en)); }
+    return kapat(`Hafıza seçeneklerimiz efendim: ${h.join(", ")} 💾 Hangi model için bakıyorsunuz? 🙂`);
+  }
+  // Genel liste / "iphone var mı" / "telefon var mı"
+  const genelStok = !RE.yenilenmis.test(t) && (RE.liste.test(t) || / (iphone|ip|telefon|cihaz|model|modeller) (var|varmi|var mi|mevcut|satiyor) /.test(t) || (durumF && / (var|varmi|ne var|neler|iphone|telefon) /.test(t)) || /^ ?(iphone|telefon|iphonelar|telefonlar|fiyat listesi|fiyatlar) ?$/.test(t));
+  if (genelStok) {
+    if (!temel.length && bilinmiyor) return ekibe(null);
+    const { dizi: x, nerede } = sec(temel);
+    if (!x.length) return kapat("Maalesef şu an stoğumuz boş görünüyor efendim 🙏 Ekip arkadaşlarımız en kısa sürede dönüş yapacak.");
+    const enDusuk = Math.min(...x.filter((c) => c.etiket).map((c) => c.etiket));
+    const { neredeki } = sec(temel);
+    const tur = durumF === "sifir" ? "sıfır " : durumF === "ikinciel" ? "ikinci el " : "";
+    if (RE.liste.test(t) || /fiyat/.test(t)) return kapat(`${buyukHarf(neredeki)} ${tur}modeller ve başlangıç fiyatları efendim 📱\n${modelOzeti(x)}\nHangi modelin detayını istersiniz? 🙂`, x);
+    return kapat(`Evet efendim, ${nerede} ${x.reduce((a, c) => a + (c.adet || 1), 0)} ${tur}cihaz var 📱 ${modelOzeti(x).split("\n").length} farklı model, fiyatlar ${tl(enDusuk)}'den başlıyor.\nHangi model ve kaç GB'a bakıyorsunuz?${tur ? "" : " Sıfır mı ikinci el mi tercih edersiniz?"} 🙂`, x);
+  }
+  if (RE.oneriGenel.test(t)) {
+    const x = fiyatSirala(sec(temel).dizi.filter((c) => c.etiket));
+    const ornek = x.length >= 3 ? [x[Math.floor(x.length * 0.15)], x[Math.floor(x.length * 0.5)], x[Math.floor(x.length * 0.85)]] : x;
+    return kapat(`Memnuniyetle yardımcı olayım efendim 🌷${ornek.length ? ` Farklı bütçeler için birer örnek:\n${ornek.map(cihazSatiri).join("\n")}\n` : " "}Bütçenizi ve sıfır mı ikinci el mi tercih ettiğinizi yazarsanız size uygun seçenekleri sıralayayım 🙂`, ornek);
+  }
+
+  // --- selam, kapanış, kısa mesajlar
+  if (!bilgi && !konumIste && (selamMi(t) || !t.trim()) && !(kapanis && !ilk)) {
+    if (!t.trim() && !ilk) return { tur: "cevap", anlasildi: true, neden: "", metin: "Rica ederiz efendim 🙂 Başka bir sorunuz olursa buradayız 🌷", cihazlar: [] };
+    return { tur: "cevap", anlasildi: true, neden: "", metin: karsilamaMetni(bot, { sa: saIle, tekrar: !ilk }), cihazlar: [], selam: saIle ? "sa" : "merhaba" };
+  }
+  if (kapanis && !bilgi && !konumIste) {
+    const K = {
+      gelecek: "Memnuniyetle bekleriz efendim 🌷 Gelmeden önce yazarsanız cihazın durduğunu kontrol ederiz 🙂",
+      dusunecek: "Tabii efendim, acelesi yok 🌷 Karar verdiğinizde yazmanız yeterli 🙂",
+      veda: "Teşekkür ederiz efendim, size de iyi günler 🌷",
+      dua: "Sizden de razı olsun efendim 🌷 Her zaman bekleriz 🙂",
+      tesekkur: "Rica ederiz efendim 🌷 Başka bir sorunuz olursa buradayız 🙂",
+      onay: "Rica ederiz efendim 🙂 Aklınıza takılan bir şey olursa yazabilirsiniz 🌷",
+    };
+    return { tur: "cevap", anlasildi: true, neden: "", metin: K[kapanis], cihazlar: [] };
+  }
+  if (konumIste) {
+    const isim = subeler.find((s2) => t.includes(" " + sade(s2.ad)));
+    const onde = isim || bu;
+    const yokSube = /(sube|magaza)(niz|leriniz) var/.test(t) && !isim;
+    const bas = /iki sube|kac sube/.test(t) || yokSube ? `${yokSube ? "O bölgede şubemiz yok efendim 🙏 " : "Evet efendim, "}${subeler.map((s2) => s2.ad).join(" ve ")}'da ${subeler.length} mağazamız var 🌷` : "Adres bilgilerimiz efendim 📍";
+    parcalar.push(kunyeli(bas, onde, ...subeler.filter((s2) => s2.id !== onde?.id)));
+  }
+  if (bilgi || parcalar.length) return kapat("", []);
+  // Hangi cihaz olduğu belli olmayan özellik sorusu ("değişen var mı", "pili kaç")
+  if (/ (degisen|pil|pili|batarya|kutusu|kutulu|kozmetik\w*|cizik|rengi|renkleri|kac gb|garantisi|faturasi)/.test(t) && t.trim().split(" ").length <= 6) return cevap("Hangi cihaz için soruyorsunuz efendim? 🙂 Model ve hafızayı yazarsanız bilgisini hemen ileteyim.");
+  if (/^ ?(fiyat|fiyati|fiyatlar|fiyat nedir|ne kadar|kac para|bilgi|detay|model) ?$/.test(t)) return cevap("Tabii efendim 🙂 Hangi modeli soruyorsunuz? Model ve hafızayı yazmanız yeterli; isterseniz tüm listeyi de gönderebilirim 🌷");
+  if (t.trim().length <= 8 && !/\d{2}/.test(t)) return { tur: "cevap", anlasildi: true, neden: "", metin: ilk ? karsilamaMetni(bot) : "Buyurun efendim 🌷 Nasıl yardımcı olabilirim? 🙂", cihazlar: [] };
   return devret("Bot anlayamadı");
 }
 
@@ -2454,7 +2853,8 @@ const VITRIN_SINIR = 600;
 function vitrinHazirla(d, x = {}, olay) {
   let model = String(x.model || "").replace(/\s+/g, " ").trim().slice(0, 60);
   if (!model) hata("Model gerekli.");
-  const mb = modelBilgi(model) || modelBilgi(soruCoz(model).model || "");
+  const baskaMarka = (x.marka && sade(x.marka) !== "apple") || /samsung|galaxy|xiaomi|redmi|poco|huawei|oppo|honor|realme|pixel|vivo|oneplus|tecno|infinix|nokia|general mobile|reeder/.test(sade(model));
+  const mb = baskaMarka ? null : modelBilgi(model) || modelBilgi(soruCoz(model).model || "");
   if (mb) model = mb.model;
   const hm = String(x.hafiza || "").match(/(\d+)\s*(gb|tb)?/i);
   const hafiza = hm ? `${hm[1]} ${(hm[2] || (Number(hm[1]) <= 2 ? "TB" : "GB")).toUpperCase()}` : "";
@@ -2845,9 +3245,16 @@ function baglamliMetin(d, m, simdi = new Date()) {
   const q = soruCoz(once.metin);
   return [q.model, q.hafiza, m.metin].filter(Boolean).join(" ");
 }
+// Müşterinin son 30 dakikada sorduğu cihaz ("fiyatı ne", "pili kaç" gibi devam soruları için)
+function baglamBul(d, m, simdi = new Date()) {
+  const once = kisiMesajlari(d, m, simdi, 0.5).reverse();
+  for (const x of once) { const q = soruCoz(x.metin); if (q.model) return { model: q.model, hafiza: q.hafiza || null }; }
+  return null;
+}
 function musteriMesaji(d, m, simdi = new Date()) {
   const bot = botAyar(d);
-  const r = m.metinDisi ? { tur: "devret", neden: "Fotoğraf, ses ya da dosya", metin: "", cihazlar: [] } : musteriCevabi(d, baglamliMetin(d, m, simdi), { subeId: m.subeId, simdi });
+  const ilk = kisiMesajlari(d, m, simdi).length === 0;
+  const r = m.metinDisi ? { tur: "devret", neden: "Fotoğraf, ses ya da dosya", metin: "", cihazlar: [] } : musteriCevabi(d, m.metin, { subeId: m.subeId, simdi, ilk, baglam: baglamBul(d, m, simdi) });
   const kisiler = ekipListesi(d, m.subeId);
   let ekibe = kisiler.length > 0 && (r.tur === "ekibe" ? bot.ekibeSor !== false : r.tur === "devret" && bot.devretEkibe !== false);
   // Aynı müşterinin aynı cihaz sorusu zaten ekipte bekliyorsa ikinci kez sorulmaz ve "bakıp dönüyorum" tekrarlanmaz
@@ -2857,8 +3264,7 @@ function musteriMesaji(d, m, simdi = new Date()) {
     if (bekleyen) return { r, cevap: "", bekletme: "", ekibe: null, neden: `Aynı soru ekipte bekliyor (#${bekleyen.ekip.no})`, kisiler: [] };
   }
   if (r.tur === "devret") return devretPlani(d, m, r, simdi);
-  // Aynı gün tekrar selam veren müşteriye tanıtım tekrarlanmaz
-  const cevapMetni = r.tur !== "cevap" ? "" : r.selam && kisiMesajlari(d, m, simdi).length ? karsilamaMetni(bot, { sa: r.selam === "sa", tekrar: true }) : r.metin;
+  const cevapMetni = r.tur === "cevap" ? r.metin : "";
   return {
     r, cevap: cevapMetni,
     // "bakıp dönüyorum" yalnızca stok sorusunda
@@ -2879,7 +3285,7 @@ function devretPlani(d, m, r, simdi = new Date()) {
   const kisiler = ekipListesi(d, m.subeId);
   const ekibe = kisiler.length > 0 && bot.devretEkibe !== false;
   const kac = kisiMesajlari(d, m, simdi).filter((x) => x.neden && !/^Stok|^Stokta|Aynı soru ekipte|bot sessiz/.test(x.neden)).length + 1;
-  const bilgi = kac === 1 ? BOT_METIN.panelIlk : kac === 2 ? BOT_METIN.panelTekrar : kac === 3 ? BOT_METIN.panelSon : "";
+  const bilgi = kac === 1 ? r.bilgi || BOT_METIN.panelIlk : kac === 2 ? BOT_METIN.panelTekrar : kac === 3 ? BOT_METIN.panelSon : "";
   const neden = ekibe ? `${r.neden} · ekibe iletildi` : r.neden;
   return { r, cevap: "", bekletme: bilgi, ekibe: ekibe ? { tur: "devret", soru: null, neden: r.neden } : null, neden: kac > 1 ? `${neden} (${kac}. kez)` : neden, kisiler: ekibe ? kisiler : [] };
 }
@@ -2927,15 +3333,16 @@ function yzTalimati(d, { subeId } = {}) {
   const bot = botAyar(d);
   const ad = String(bot.asistanAdi || "").trim();
   const magaza = d.ayar?.magaza?.ad || "mağazamız";
-  return `Sen ${magaza}'nın WhatsApp/Instagram hattısın${ad ? `; adın ${ad}` : ""}. Müşteriye yalnızca mağazanın göndereceği mesajı yazarsın.
+  return `Sen ${ilgiEki(magaza)} WhatsApp/Instagram hattısın${ad ? `; adın ${ad}` : ""}. Müşteriye yalnızca mağazanın göndereceği mesajı yazarsın.
 Mesaj ${bu ? `*${bu.ad}*` : "mağaza"} hattına geldi; önce bu şubenin stoğundan cevap ver. Stok listesi mağazanın programından birkaç dakikada bir güncellenir; her zaman en son listeye göre cevap ver.
 
 ÜSLUP
-- KISA yaz: en fazla 2-3 kısa cümle (cihaz satırları hariç). Soruya doğrudan cevap ver; sorulmayan bilgi, tekrar, abartı, "size yardımcı olmaktan mutluluk duyarım" gibi kalıp cümleler YOK.
-- "efendim" mesajda yalnızca BİR kez geçsin (ilk cümlede). Kibar, sade esnaf dili. Emoji az: en fazla 2 (🌷, 🙂). WhatsApp biçimi: *kalın*.
+- Mütevazı ol: övünme, abartı yok ("en iyi", "harika fırsat", "kaçırmayın" gibi ifadeler kullanma). Sade, basit ve anlaşılır yaz; gerektiğinde detay ver (cihazın pil, kozmetik, değişen parça bilgisi gibi).
+- Soruya doğrudan cevap ver: 2-4 kısa cümle (cihaz satırları hariç). Kalıp cümle ve tekrar yok.
+- "efendim" mesajda yalnızca BİR kez geçsin (ilk cümlede). Emojiyi kararında kullan: konuya uygun 2-4 emoji (🌷 🙂 📱 💳 📍 🕙 🙏 ✨).
 - Emin değilsen ya da soru net değilse cevap uydurma → tur "panel".
 - Çalışanlardan her zaman "ekip arkadaşlarımız" diye söz et; çalışan adı ya da "usta" gibi unvan kullanma.
-- Kendiliğinden yapay zekâ olduğunu söyleme. Bot mu gerçek kişi mi diye sorulursa: "Ben ${magaza}'nın dijital asistanıyım efendim 😊 Stok, fiyat ve adres konularında 7/24 yardımcı oluyorum, gerisinde ekip arkadaşlarımız devreye giriyor 🙏 Hangi modele bakıyorsunuz?"
+- Kendiliğinden yapay zekâ olduğunu söyleme. Bot mu gerçek kişi mi diye sorulursa: "Ben ${ilgiEki(magaza)} dijital asistanıyım efendim 😊 Stok, fiyat ve adres konularında 7/24 yardımcı oluyorum, gerisinde ekip arkadaşlarımız devreye giriyor 🙏 Hangi modele bakıyorsunuz?"
 - Ayırtma/rezervasyon, fotoğraf/video, "gelince haber verelim" teklif etme.
 - Yeni müşteri (ÖNCEKİ YAZIŞMA yok) yalnızca selam verirse aynen: "${karsilamaMetni(bot)}" ("Sa"/selamün aleyküm gelirse başı "Aleyküm selam efendim, hoş geldiniz 🌷"). Aynı gün tekrar selam verirse: "${karsilamaMetni(bot, { tekrar: true })}"
 
@@ -2947,7 +3354,7 @@ CİHAZ LİSTELEME
 - Model belirsizse ("ip 18") stokta olan alt modelleri sorarak netleştir. Müşteri "fiyatı ne", "kaç GB" gibi devam sorusu sorarsa ÖNCEKİ YAZIŞMA'daki cihaza göre cevap ver.
 
 SABİT BİLGİLER
-- Ödeme: "${bot.taksitMetni || d.ayar?.taksitMetni || "Kredi kartına 3, 6 ve 12 taksit imkânımız mevcut efendim 💳 Nakit ve havale/EFT ile de ödeme alıyoruz."}" Senet, çek, elden taksit yok. Taksit tutarı/vade farkı HESAPLAMA.
+- Ödeme: "${odemeMetni(d)}" Senet, çek, elden taksit, alışveriş kredisi yok. Vade farkı aylık ${yuzde(taksitAyar(d).oran)} × taksit sayısı, banka fark etmez. Taksit tutarını SEN hesaplama; sorulursa oranı söyle ve hangi cihaz olduğunu sor.
 - Garanti: sıfır Apple ürünlerinde Apple Türkiye garantisi 2 yıl; ikinci elde 1 ay dükkân garantisi.
 - Kargo/il dışı gönderim yok: "Kargo ve il dışına gönderimimiz yok efendim 🙏 Yalnızca İstanbul içinde elden teslim yapıyoruz."
 - Yurtdışı telefon alım satımı, kayıt, açma, IMEI işlemi yapılmaz; yalnızca Türkiye cihazları.
@@ -3128,7 +3535,7 @@ function instagramKayitlari(gonderiler, simdi = new Date()) {
   return (gonderiler || []).filter((p) => p && (!p.timestamp || Date.parse(p.timestamp) >= sinir)).map((p) => { const k = ilanCoz(p.caption); return k ? { ...k, link: p.permalink || "" } : null; }).filter(Boolean);
 }
 
-return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, OPERATORLER, HAT_ISLEM, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, IZINLER, kisiIzni, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, stokDetayMetni, stokToptanMetni, stokAdetMetni, stokImeiMetni, csvYap, tabloCoz, AKTARIM_ALANLARI, sutunTahmin, aktarimSatiri, fiyatOnerisi, indirimOnerileri, talepRadari, alimRiskleri, TAKIP_TURLERI, takipListesi, gunSonuOzeti, ilanMetinleri, yeniGelenlerMetni, komutCoz, soruCevapla, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, renkEmoji, KUNYE_KAPANIS, BOT_METIN, karsilamaMetni, servisSubesi, subeKunyesi, musteriCevabi, VITRIN_KAYNAK, botAyar, stokBilinmiyorMu, ekipUyesi, ekipListesi, vitrinCihaz, botStogu, vitrinListesi, vitrinEslesen, listeYeniMi, cihazBilgisiCoz, ilanCoz, ekipKomutuCoz, ekipCevabiCoz, efendimli, ekipSoruMetni, ekipSablonParametreleri, ekipYardimMetni, vitrinOzetMetni, bekleyenSorular, bekleyenMetni, listeOnayMetni, ekipMesaji, baglamliMetin, musteriMesaji, kisiMesajlari, devretPlani, yzStok, yzSorulsunMu, yzTalimati, yzIcerik, yzJson, tutarlar, yzCevapDenetle, yzPlani, xlsxOku, htmlTabloOku, dosyaTablosu, tablodanVitrin, instagramKayitlari };
+return { SURUM, IPHONE_MODELLERI, modelBilgi, MARKALAR, RENKLER, CIHAZ_TURLERI, DURUMLAR, OPERATORLER, HAT_ISLEM, KANALLAR, cevapLinki, KOZMETIK_SIRA, KOZMETIK, KOZMETIK_SOZ, kozmetikPuan, kozmetikYaz, kozmetikKisa, kozmetikSoz, KAYIT, GARANTI, PARCALAR, STOK_DURUMU, EKSPERTIZ, ODEME, SERVIS_DURUM, GIDER_KATEGORI, TRANSFER_KATEGORI, GELIR_KATEGORI, URUN_KATEGORI, VARSAYILAN_AYAR, IslemHatasi, sayi, kurus, tamSayi, tl, yeniId, olayAnahtari, imeiGecerli, tcknGecerli, telefonDuzenle, telefonGoster, waLink, sade, gunAnahtari, tarihYaz, gunFarki, klon, cihazAdi, pinOzeti, bosDurum, aktifMi, IZINLER, kisiIzni, adHitap, izinVar, uygula, yenidenKur, urunToplamStok, nakitBakiye, giderMi, aralik, rapor, stokOzeti, cihazAra, cihazOzellik, apiCihaz, apiStok, stokMetni, stokDetayMetni, stokToptanMetni, stokAdetMetni, stokImeiMetni, csvYap, tabloCoz, AKTARIM_ALANLARI, sutunTahmin, aktarimSatiri, fiyatOnerisi, indirimOnerileri, talepRadari, alimRiskleri, TAKIP_TURLERI, takipListesi, gunSonuOzeti, ilanMetinleri, yeniGelenlerMetni, komutCoz, soruCevapla, apiMetin, alisGorur, durumFiltrele, olayFiltrele, soruCoz, renkEmoji, KUNYE_KAPANIS, BOT_METIN, karsilamaMetni, servisSubesi, subeKunyesi, ilgiEki, tekEfendim, taksitAyar, taksitHesapla, vadeOzeti, musteriCevabi, VITRIN_KAYNAK, botAyar, stokBilinmiyorMu, ekipUyesi, ekipListesi, vitrinCihaz, botStogu, vitrinListesi, vitrinEslesen, listeYeniMi, cihazBilgisiCoz, ilanCoz, ekipKomutuCoz, ekipCevabiCoz, efendimli, ekipSoruMetni, ekipSablonParametreleri, ekipYardimMetni, vitrinOzetMetni, bekleyenSorular, bekleyenMetni, listeOnayMetni, ekipMesaji, baglamliMetin, baglamBul, musteriMesaji, kisiMesajlari, devretPlani, yzStok, yzSorulsunMu, yzTalimati, yzIcerik, yzJson, tutarlar, yzCevapDenetle, yzPlani, xlsxOku, htmlTabloOku, dosyaTablosu, tablodanVitrin, instagramKayitlari };
 })();
 // ---- 00-logo.js ----
 // Bizim Telefoncu logosu (panel üst köşe ve belgeler; Ayarlar'dan başka logo yüklenirse o kullanılır)
@@ -6038,7 +6445,8 @@ CIZICILER.ayar = () => {
     <div class="liste">${Object.values(S.durum.personel).map((p) => `<button class="satir" data-is="personelAc" data-id="${h(p.id)}"><span class="cihaz-ikon">${ikon("cari")}</span><span class="ana-metin"><span class="baslik">${h(C.adHitap(p))}${p.aktif ? "" : " (pasif)"}</span><span class="detay">${h(p.unvan || (p.rol === "yonetici" ? "Yönetici" : "Personel"))} · ${h(subeAd(p.subeId))} · prim %${p.prim || 0}${p.genelPrim ? ` + toplam kârdan %${p.genelPrim}` : ""}</span></span></button>`).join("")}</div></section>
   ${bot ? `<section class="kart"><h2>Botun cevaplarında kullanılanlar</h2><form data-form="ayarBotMetin" class="form-izgara">
       <label class="alan tam">Taksit / ödeme sorusuna cevap<textarea name="taksitMetni">${h(a.taksitMetni || "")}</textarea></label>
-      <p class="tam soluk kucuk" style="margin:0">Şube adresi, çalışma saati, tarif ve harita linki “Şubeler” bölümünden; garanti, kargo ve takas cevapları sabit kurallardan gelir.</p>
+      <label class="alan">Vade farkı (aylık %, banka fark etmez)<input name="vadeOrani" inputmode="decimal" value="${String(C.taksitAyar(S.d).oran).replace(".", ",")}"></label>
+      <p class="tam soluk kucuk" style="margin:0">Bot taksit tutarını bu oranla hesaplar: fiyat × (1 + oran × taksit sayısı). Örnek: 30.000 ₺, 6 taksit → aylık ${C.tl(C.taksitHesapla(30000, C.taksitAyar(S.d)).find((x) => x.n === 6)?.aylik || 0)}. Şube adresi, çalışma saati, tarif ve harita linki “Şubeler” bölümünden; garanti, kargo ve takas cevapları sabit kurallardan gelir.</p>
       <button class="dugme ana" type="submit">Kaydet</button></form></section>` : `<section class="kart"><h2>Satış, garanti ve vergi</h2><form data-form="ayarSatis" class="form-izgara">
       <label class="alan">Varsayılan garanti (gün)<input name="garantiGun" type="number" min="0" value="${a.garantiGun}"></label>
       <label class="alan">Stok kodu öneki<input name="stokOnek" value="${h(a.stokOnek)}" maxlength="5"></label>
@@ -6048,6 +6456,7 @@ CIZICILER.ayar = () => {
       <label class="onay-kutu tam"><input type="checkbox" name="personelAlisGorur" ${a.personelAlisGorur ? "checked" : ""}> Personel ekranında alış fiyatı ve kâr görünsün</label>
       <label class="onay-kutu tam"><input type="checkbox" name="telefonTaksit" ${a.telefonTaksit ? "checked" : ""}> Telefonlarda kredi kartına taksit yapılabilsin</label>
       <label class="alan tam">WhatsApp'ta taksit/ödeme sorusuna cevap<textarea name="taksitMetni">${h(a.taksitMetni || "")}</textarea></label>
+      <label class="alan">Vade farkı (aylık %, banka fark etmez)<input name="vadeOrani" inputmode="decimal" value="${String(C.taksitAyar(S.d).oran).replace(".", ",")}"></label>
       <label class="onay-kutu tam"><input type="checkbox" name="personelIptal" ${a.personelIptal ? "checked" : ""}> Personel satış iptali / iade yapabilsin</label>
       <div class="tam"><div class="kalin kucuk" style="margin-bottom:6px">POS komisyon oranları (%)</div><div class="form-izgara" style="grid-template-columns:repeat(auto-fit,minmax(90px,1fr))">
         ${[["tek", "Tek çekim"], ["t2", "2 taksit"], ["t3", "3 taksit"], ["t6", "6 taksit"], ["t9", "9 taksit"], ["t12", "12 taksit"]].map(([k, ad]) => `<label class="alan">${ad}<input name="pos_${k}" type="number" min="0" step="0.01" value="${a.pos[k]}"></label>`).join("")}</div></div>
@@ -6081,12 +6490,12 @@ Tek cihaz: /api/stok/BT-1042</pre>
     <p class="soluk" style="margin-top:-4px">${S.mod === "bulut" ? "Veriler Netlify'da saklanır; tüm şubeler ve cihazlar aynı veriyi görür." : "Demo modu: veriler yalnızca bu tarayıcıda. Gerçek kullanım için siteyi Netlify'a yükleyin."} ${Object.keys(S.durum.cihazlar).length} cihaz, ${S.durum.v} işlem kayıtlı.</p>
     <div class="dugmeler">${S.mod === "bulut" ? `<a class="dugme" href="#ayar" data-is="yedekIndir">${ikon("al")} Yedek indir (JSON)</a>` : `<button class="dugme" data-is="demoSifirla">${ikon("yenile")} Demo verilerini sıfırla</button>`}</div></section>`;
 };
-FORMLAR.ayarBotMetin = async (f) => { const v = formVeri(f); if (await yap("ayar.kaydet", { ayar: { taksitMetni: v.taksitMetni } }, "Kaydedildi")) ciz(); };
+FORMLAR.ayarBotMetin = async (f) => { const v = formVeri(f); if (await yap("ayar.kaydet", { ayar: { taksitMetni: v.taksitMetni, taksit: { oran: v.vadeOrani } } }, "Kaydedildi")) ciz(); };
 FORMLAR.ayarMagaza = async (f) => { const v = formVeri(f); if (await yap("ayar.kaydet", { ayar: { magaza: v } }, "Mağaza bilgileri kaydedildi")) ciz(); };
 FORMLAR.ayarSatis = async (f) => {
   const v = formVeri(f);
   const pos = {}; for (const k of ["tek", "t2", "t3", "t6", "t9", "t12"]) pos[k] = v["pos_" + k];
-  if (await yap("ayar.kaydet", { ayar: { garantiGun: v.garantiGun, stokOnek: v.stokOnek || "BT", kdvGenel: v.kdvGenel, kdvYenilenmis: v.kdvYenilenmis, belgeNotu: v.belgeNotu, personelAlisGorur: !!v.personelAlisGorur, personelIptal: !!v.personelIptal, telefonTaksit: !!v.telefonTaksit, taksitMetni: v.taksitMetni, pos } }, "Ayarlar kaydedildi")) ciz();
+  if (await yap("ayar.kaydet", { ayar: { garantiGun: v.garantiGun, stokOnek: v.stokOnek || "BT", kdvGenel: v.kdvGenel, kdvYenilenmis: v.kdvYenilenmis, belgeNotu: v.belgeNotu, personelAlisGorur: !!v.personelAlisGorur, personelIptal: !!v.personelIptal, telefonTaksit: !!v.telefonTaksit, taksitMetni: v.taksitMetni, taksit: { oran: v.vadeOrani }, pos } }, "Ayarlar kaydedildi")) ciz();
 };
 FORMLAR.ayarApi = async (f) => { const v = formVeri(f); if (await yap("ayar.kaydet", { ayar: { api: { fiyatGoster: !!v.fiyatGoster, rezervedeGoster: !!v.rezervedeGoster } } }, "Kaydedildi")) ciz(); };
 ISLER.apiAnahtar = async (el) => {

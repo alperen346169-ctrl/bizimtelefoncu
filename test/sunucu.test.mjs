@@ -134,7 +134,7 @@ test("stok API ve mesaj botu", async () => {
   const s = await cagir("/api/stok?ara=13", { basliklar: { "x-api-anahtar": anahtar } });
   assert.equal(s.status, 200); assert.equal(s.j.magaza, "Bizim Telefoncu");
   const p = await cagir("/api/mesaj-gelen", { method: "POST", govde: { kanal: "web", telefon: "05321234567", metin: "son fiyat ne olur abi", sube: "Pendik" }, basliklar: { "x-api-anahtar": anahtar } });
-  assert.equal(p.j.tur, "cevap"); assert.match(p.j.cevap, /güncel piyasa fiyatlarıdır efendim/);
+  assert.equal(p.j.tur, "cevap"); assert.match(p.j.cevap, /güncel piyasa fiyatlarıdır/);
   const m = await cagir("/api/mesaj-gelen", { method: "POST", govde: { kanal: "web", telefon: "05321234567", metin: "telefon çalışmıyor iade istiyorum", sube: "Pendik" }, basliklar: { "x-api-anahtar": anahtar } });
   assert.equal(m.status, 200); assert.equal(m.j.tur, "devret"); assert.match(m.j.cevap, /Anlayışınız için/);
   const dd = (await cagir("/api/durum", { oturum: yon })).j.durum;

@@ -85,7 +85,7 @@ test("karşılama: yeni müşteriye Selin tanıtımı, yazıyor gecikmesiyle; te
 
 test("pazarlık: sabit cevap, panele düşmez; teknik servis: Tuzla künyesi", async () => {
   await yazi("905550000002", "son fiyat ne olur");
-  assert.equal(son("905550000002").text, "Fiyatlarımız güncel piyasa fiyatlarıdır efendim 🙏 Cihazı mağazamızda yakından görmenizi çok isteriz, ekip arkadaşlarımız sizi ağırlar 🌷 🙂");
+  assert.equal(son("905550000002").text, "Merhabalar efendim 🌷 Fiyatlarımız güncel piyasa fiyatlarıdır 🙏 Cihazı mağazamızda yakından görmenizi çok isteriz, ekip arkadaşlarımız sizi ağırlar 🌷 🙂");
   await yazi("905550000002", "ekran değişimi yapıyor musunuz", { ornek: "pendik" });
   const t = son("905550000002").text;
   assert.match(t, /yalnızca Tuzla mağazamızda/); assert.match(t, /İstasyon Cad/); assert.match(t, /çay\/kahve/);
@@ -164,7 +164,7 @@ test("yapay zekâ: kural botunun anlamadığını cevaplar; denetimden geçmeyen
   process.env.ANTHROPIC_API_KEY = "test-yz";
   const M = "905550000009";
   yz.cevap = JSON.stringify({ tur: "cevap", metin: "Merhabalar efendim 🌷 Kızınız için 📱 iPhone 13 Pro 🔵 Mavi · 128 GB — *32.500 ₺* güzel bir seçenek olur 🙂" });
-  await yazi(M, "kızıma doğum günü hediyesi almak istiyorum ne önerirsiniz");
+  await yazi(M, "bu işi kaç yıldır yapıyorsunuz");
   assert.match(son(M).text, /32\.500/);
   const istek = yz.istekler.at(-1);
   assert.equal(istek.model, "claude-haiku-5-5");
@@ -173,13 +173,13 @@ test("yapay zekâ: kural botunun anlamadığını cevaplar; denetimden geçmeyen
   assert.doesNotMatch(istek.messages[0].content[0].text, /alış/i);
   // Listede olmayan fiyat: gönderilmez, panele düşer, müşteriye bilgi mesajı gider
   yz.cevap = JSON.stringify({ tur: "cevap", metin: "Efendim size 30.000 TL'ye bırakırız 🙂" });
-  await yazi("905550000010", "kızıma doğum günü hediyesi almak istiyorum ne önerirsiniz");
+  await yazi("905550000010", "bu işi kaç yıldır yapıyorsunuz");
   assert.match(son("905550000010").text, /Anlayışınız için/);
   await guncel();
   assert.match(durum.mesajlar.at(-1).neden, /Listede olmayan tutar/);
   // Yapay zekâ hata verirse kural botu devam eder
   yz.cevap = "bozuk";
-  await yazi("905550000011", "kızıma doğum günü hediyesi almak istiyorum ne önerirsiniz");
+  await yazi("905550000011", "bu işi kaç yıldır yapıyorsunuz");
   assert.match(son("905550000011").text, /Anlayışınız için/);
   delete process.env.ANTHROPIC_API_KEY;
 });
@@ -192,12 +192,12 @@ test("kural botu önce: stok sorusuna yapay zekâ girmez; anlamadığını yapay
   assert.match(son("905550000020").text, /32\.500/); assert.equal(yz.istekler.length, once, "kural botunun bildiği soruda yapay zekâya gidilmez");
   // Anlamadığı soru, yapay zekâ "stok" der: bakıp dönüyorum + ekibe soru
   yz.cevap = JSON.stringify({ tur: "stok", neden: "Listede yok", model: "iPhone 12 mini 64 GB" });
-  await yazi("905550000021", "kızım için küçük ekranlı bir telefon arıyorum");
+  await yazi("905550000021", "kurulum ve veri aktarımına yardım ediyor musunuz");
   assert.equal(yz.istekler.length, once + 1);
   assert.match(son("905550000021").text, /kontrol edip size dönüyorum/);
   // Fazla "efendim"li cevap gönderilmez, ekibe kalır
   yz.cevap = JSON.stringify({ tur: "cevap", metin: "Efendim merhaba efendim, size efendim yardımcı olalım 🙂" });
-  await yazi("905550000022", "bana bir tavsiye verir misiniz acaba");
+  await yazi("905550000022", "yılbaşında bir etkinlik yapacak mısınız");
   assert.match(son("905550000022").text, /Anlayışınız için/);
   await guncel();
   assert.match(durum.mesajlar.at(-1).neden, /Fazla "efendim"/);

@@ -1,0 +1,1398 @@
+{
+ "subeler": {
+  "Pendik": [
+   {
+    "model": "iPhone 11",
+    "hafiza": "64 GB",
+    "renk": "Mor",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 84,
+    "degisen": [
+     "Batarya"
+    ],
+    "kutu": false,
+    "fiyat": 12500
+   },
+   {
+    "model": "iPhone 11",
+    "hafiza": "64 GB",
+    "renk": "Mor",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 85,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 12500
+   },
+   {
+    "model": "iPhone 11",
+    "hafiza": "128 GB",
+    "renk": "Mor",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 95,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 14000
+   },
+   {
+    "model": "iPhone 11 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Altın",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 93,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 18500
+   },
+   {
+    "model": "iPhone 11 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Gri (Uzay Grisi)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 78,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 19500
+   },
+   {
+    "model": "iPhone 12",
+    "hafiza": "64 GB",
+    "renk": "Mor",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 91,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 16000
+   },
+   {
+    "model": "iPhone 12 Pro Max",
+    "hafiza": "128 GB",
+    "renk": "Mavi (Pasifik Mavisi)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 82,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 26000
+   },
+   {
+    "model": "iPhone 12 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Siyah (Grafit)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 7.5,
+    "pil": 91,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 26000
+   },
+   {
+    "model": "iPhone 13",
+    "hafiza": "128 GB",
+    "renk": "Kırmızı (PRODUCT)RED",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 79,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 23500
+   },
+   {
+    "model": "iPhone 13",
+    "hafiza": "128 GB",
+    "renk": "Siyah (Gece Yarısı)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 78,
+    "degisen": [
+     "Batarya"
+    ],
+    "kutu": true,
+    "fiyat": 24500
+   },
+   {
+    "model": "iPhone 13",
+    "hafiza": "256 GB",
+    "renk": "Beyaz (Yıldız Işığı)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 98,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 26500
+   },
+   {
+    "model": "iPhone 13",
+    "hafiza": "256 GB",
+    "renk": "Kırmızı (PRODUCT)RED",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 99,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 27500
+   },
+   {
+    "model": "iPhone 13",
+    "hafiza": "256 GB",
+    "renk": "Kırmızı (PRODUCT)RED",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 86,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 27500
+   },
+   {
+    "model": "iPhone 13",
+    "hafiza": "512 GB",
+    "renk": "Beyaz (Yıldız Işığı)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 79,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 30500
+   },
+   {
+    "model": "iPhone 13 mini",
+    "hafiza": "128 GB",
+    "renk": "Mavi",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 94,
+    "degisen": [
+     "Arka kapak"
+    ],
+    "kutu": false,
+    "fiyat": 19500
+   },
+   {
+    "model": "iPhone 13 mini",
+    "hafiza": "128 GB",
+    "renk": "Yeşil",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 92,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 19500
+   },
+   {
+    "model": "iPhone 13 Pro",
+    "hafiza": "512 GB",
+    "renk": "Siyah (Grafit)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 79,
+    "degisen": [
+     "Batarya"
+    ],
+    "kutu": false,
+    "fiyat": 37500
+   },
+   {
+    "model": "iPhone 13 Pro",
+    "hafiza": "512 GB",
+    "renk": "Mavi (Sierra Mavisi)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 90,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 39000
+   },
+   {
+    "model": "iPhone 13 Pro Max",
+    "hafiza": "128 GB",
+    "renk": "Gümüş",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 82,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 37500
+   },
+   {
+    "model": "iPhone 14",
+    "hafiza": "128 GB",
+    "renk": "Mor",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 79,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 30500
+   },
+   {
+    "model": "iPhone 14",
+    "hafiza": "256 GB",
+    "renk": "Kırmızı (PRODUCT)RED",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 87,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 32500
+   },
+   {
+    "model": "iPhone 14",
+    "hafiza": "256 GB",
+    "renk": "Siyah (Gece Yarısı)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 96,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 34000
+   },
+   {
+    "model": "iPhone 14",
+    "hafiza": "512 GB",
+    "renk": "Mor",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 94,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 36500
+   },
+   {
+    "model": "iPhone 14 Pro",
+    "hafiza": "512 GB",
+    "renk": "Gümüş",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 96,
+    "degisen": [
+     "Ekran"
+    ],
+    "kutu": true,
+    "fiyat": 49500
+   },
+   {
+    "model": "iPhone 14 Pro",
+    "hafiza": "512 GB",
+    "renk": "Gümüş",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 94,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 51500
+   },
+   {
+    "model": "iPhone 14 Pro Max",
+    "hafiza": "128 GB",
+    "renk": "Gümüş",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 92,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 49500
+   },
+   {
+    "model": "iPhone 15",
+    "hafiza": "128 GB",
+    "renk": "Mavi",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 97,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 42500
+   },
+   {
+    "model": "iPhone 15",
+    "hafiza": "128 GB",
+    "renk": "Sarı",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 87,
+    "degisen": [
+     "Batarya"
+    ],
+    "kutu": true,
+    "fiyat": 42500
+   },
+   {
+    "model": "iPhone 15",
+    "hafiza": "128 GB",
+    "renk": "Sarı",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 96,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 42500
+   },
+   {
+    "model": "iPhone 15 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Mavi (Mavi Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 95,
+    "degisen": [
+     "Batarya"
+    ],
+    "kutu": true,
+    "fiyat": 58500
+   },
+   {
+    "model": "iPhone 15 Pro Max",
+    "hafiza": "1 TB",
+    "renk": "Mavi (Mavi Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 92,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 72500
+   },
+   {
+    "model": "iPhone 16",
+    "hafiza": "128 GB",
+    "renk": "Yeşil (Deniz Mavisi)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 79500
+   },
+   {
+    "model": "iPhone 16",
+    "hafiza": "256 GB",
+    "renk": "Lacivert (Laciverttaş)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 89000
+   },
+   {
+    "model": "iPhone 16 Plus",
+    "hafiza": "256 GB",
+    "renk": "Beyaz",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 82,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 68500
+   },
+   {
+    "model": "iPhone 16 Pro",
+    "hafiza": "128 GB",
+    "renk": "Beyaz (Beyaz Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 7.5,
+    "pil": 96,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 59500
+   },
+   {
+    "model": "iPhone 16 Pro",
+    "hafiza": "128 GB",
+    "renk": "Beyaz (Beyaz Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 81,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 63500
+   },
+   {
+    "model": "iPhone 16 Pro",
+    "hafiza": "128 GB",
+    "renk": "Altın (Çöl Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 96,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 63500
+   },
+   {
+    "model": "iPhone 16 Pro",
+    "hafiza": "128 GB",
+    "renk": "Gri (Natürel Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 92,
+    "degisen": [
+     "Ekran"
+    ],
+    "kutu": false,
+    "fiyat": 63500
+   },
+   {
+    "model": "iPhone 16 Pro",
+    "hafiza": "256 GB",
+    "renk": "Gri (Natürel Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 93,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 71000
+   },
+   {
+    "model": "iPhone 16 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Altın (Çöl Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 84,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 78000
+   },
+   {
+    "model": "iPhone 17",
+    "hafiza": "256 GB",
+    "renk": "Beyaz",
+    "adet": 2,
+    "durum": "sifir",
+    "fiyat": 96000
+   },
+   {
+    "model": "iPhone 17",
+    "hafiza": "256 GB",
+    "renk": "Mavi (Sis Mavisi)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 96000
+   },
+   {
+    "model": "iPhone 17",
+    "hafiza": "512 GB",
+    "renk": "Siyah",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 107500
+   },
+   {
+    "model": "iPhone 17",
+    "hafiza": "512 GB",
+    "renk": "Mavi (Sis Mavisi)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 107500
+   },
+   {
+    "model": "iPhone 17 Pro",
+    "hafiza": "256 GB",
+    "renk": "Lacivert (Abis)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 96,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 91000
+   },
+   {
+    "model": "iPhone 17 Pro",
+    "hafiza": "256 GB",
+    "renk": "Lacivert (Abis)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 99,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 91000
+   },
+   {
+    "model": "iPhone 17e",
+    "hafiza": "256 GB",
+    "renk": "Pembe (Açık Pembe)",
+    "adet": 3,
+    "durum": "sifir",
+    "fiyat": 70500
+   },
+   {
+    "model": "iPhone 17e",
+    "hafiza": "512 GB",
+    "renk": "Siyah",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 79000
+   },
+   {
+    "model": "iPhone 18 Pro",
+    "hafiza": "256 GB",
+    "renk": "Bordo (Burgonya)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 137000
+   },
+   {
+    "model": "iPhone 18 Pro",
+    "hafiza": "256 GB",
+    "renk": "Mavi (Buzul)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 137000
+   },
+   {
+    "model": "iPhone 18 Pro",
+    "hafiza": "256 GB",
+    "renk": "Siyah",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 137000
+   },
+   {
+    "model": "iPhone 18 Pro",
+    "hafiza": "256 GB",
+    "renk": "Gümüş",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 137000
+   },
+   {
+    "model": "iPhone 18 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Mavi (Buzul)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 88,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 128000
+   },
+   {
+    "model": "iPhone 18 Pro Max",
+    "hafiza": "1 TB",
+    "renk": "Bordo (Burgonya)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 7.5,
+    "pil": 98,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 142500
+   },
+   {
+    "model": "iPhone 18 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Mavi (Buzul)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 149000
+   },
+   {
+    "model": "iPhone 18 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Bordo (Burgonya)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 149000
+   },
+   {
+    "model": "iPhone 18 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Siyah",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 149000
+   },
+   {
+    "model": "iPhone 18 Pro Max",
+    "hafiza": "1 TB",
+    "renk": "Siyah",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 185000
+   },
+   {
+    "model": "iPhone Air",
+    "hafiza": "512 GB",
+    "renk": "Mavi (Gök Mavisi)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 99,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 105500
+   },
+   {
+    "model": "iPhone Air",
+    "hafiza": "512 GB",
+    "renk": "Altın (Açık Altın)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 91,
+    "degisen": [
+     "Arka kamera"
+    ],
+    "kutu": true,
+    "fiyat": 105500
+   },
+   {
+    "model": "iPhone Air",
+    "hafiza": "512 GB",
+    "renk": "Beyaz (Bulut Beyazı)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 133500
+   },
+   {
+    "model": "iPhone Duo",
+    "hafiza": "512 GB",
+    "renk": "Beyaz",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 239500
+   },
+   {
+    "model": "iPhone SE (3. nesil)",
+    "hafiza": "256 GB",
+    "renk": "Siyah (Gece Yarısı)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 95,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 13000
+   }
+  ],
+  "Tuzla": [
+   {
+    "model": "Samsung Galaxy S25 Ultra",
+    "hafiza": "256 GB",
+    "renk": "Titanyum Siyah",
+    "adet": 1,
+    "marka": "Samsung",
+    "durum": "sifir",
+    "fiyat": 84000
+   },
+   {
+    "model": "Redmi Note 14 Pro",
+    "hafiza": "256 GB",
+    "renk": "Mor",
+    "adet": 1,
+    "marka": "Xiaomi",
+    "durum": "sifir",
+    "fiyat": 17500
+   },
+   {
+    "model": "iPhone 11",
+    "hafiza": "128 GB",
+    "renk": "Sarı",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 95,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 14000
+   },
+   {
+    "model": "iPhone 12",
+    "hafiza": "64 GB",
+    "renk": "Mavi",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 7.5,
+    "pil": 79,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 15000
+   },
+   {
+    "model": "iPhone 12",
+    "hafiza": "64 GB",
+    "renk": "Mor",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 81,
+    "degisen": [
+     "Batarya"
+    ],
+    "kutu": true,
+    "fiyat": 16000
+   },
+   {
+    "model": "iPhone 12 Pro",
+    "hafiza": "128 GB",
+    "renk": "Mavi (Pasifik Mavisi)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 99,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 21500
+   },
+   {
+    "model": "iPhone 13",
+    "hafiza": "256 GB",
+    "renk": "Mavi",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 79,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 27500
+   },
+   {
+    "model": "iPhone 13 Pro Max",
+    "hafiza": "128 GB",
+    "renk": "Mavi (Sierra Mavisi)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 100,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 36000
+   },
+   {
+    "model": "iPhone 14",
+    "hafiza": "256 GB",
+    "renk": "Mavi",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 86,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 34000
+   },
+   {
+    "model": "iPhone 14 Plus",
+    "hafiza": "128 GB",
+    "renk": "Sarı",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 79,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 31500
+   },
+   {
+    "model": "iPhone 14 Pro",
+    "hafiza": "128 GB",
+    "renk": "Mor (Koyu Mor)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 96,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 41500
+   },
+   {
+    "model": "iPhone 14 Pro",
+    "hafiza": "128 GB",
+    "renk": "Gümüş",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 96,
+    "degisen": [
+     "Batarya"
+    ],
+    "kutu": true,
+    "fiyat": 41500
+   },
+   {
+    "model": "iPhone 14 Pro",
+    "hafiza": "512 GB",
+    "renk": "Altın",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 96,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 51500
+   },
+   {
+    "model": "iPhone 14 Pro Max",
+    "hafiza": "128 GB",
+    "renk": "Gümüş",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 87,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 47500
+   },
+   {
+    "model": "iPhone 14 Pro Max",
+    "hafiza": "128 GB",
+    "renk": "Altın",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 85,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 49500
+   },
+   {
+    "model": "iPhone 14 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Siyah (Uzay Siyahı)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 99,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 53500
+   },
+   {
+    "model": "iPhone 14 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Siyah (Uzay Siyahı)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 87,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 55500
+   },
+   {
+    "model": "iPhone 15",
+    "hafiza": "128 GB",
+    "renk": "Yeşil",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 80,
+    "degisen": [
+     "Batarya"
+    ],
+    "kutu": true,
+    "fiyat": 42500
+   },
+   {
+    "model": "iPhone 15",
+    "hafiza": "256 GB",
+    "renk": "Pembe",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 79,
+    "degisen": [
+     "Ekran"
+    ],
+    "kutu": false,
+    "fiyat": 47500
+   },
+   {
+    "model": "iPhone 15 Plus",
+    "hafiza": "128 GB",
+    "renk": "Siyah",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 85,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 43000
+   },
+   {
+    "model": "iPhone 15 Plus",
+    "hafiza": "128 GB",
+    "renk": "Sarı",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 89,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 45000
+   },
+   {
+    "model": "iPhone 15 Pro",
+    "hafiza": "128 GB",
+    "renk": "Beyaz (Beyaz Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 7.5,
+    "pil": 96,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 46500
+   },
+   {
+    "model": "iPhone 15 Pro",
+    "hafiza": "128 GB",
+    "renk": "Beyaz (Beyaz Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 87,
+    "degisen": [
+     "Batarya"
+    ],
+    "kutu": true,
+    "fiyat": 49500
+   },
+   {
+    "model": "iPhone 15 Pro",
+    "hafiza": "128 GB",
+    "renk": "Mavi (Mavi Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 96,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 49500
+   },
+   {
+    "model": "iPhone 15 Pro",
+    "hafiza": "128 GB",
+    "renk": "Mavi (Mavi Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 79,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 51500
+   },
+   {
+    "model": "iPhone 15 Pro",
+    "hafiza": "128 GB",
+    "renk": "Gri (Natürel Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 83,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 51500
+   },
+   {
+    "model": "iPhone 15 Pro",
+    "hafiza": "256 GB",
+    "renk": "Siyah (Siyah Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 7.5,
+    "pil": 89,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 52000
+   },
+   {
+    "model": "iPhone 15 Pro",
+    "hafiza": "256 GB",
+    "renk": "Beyaz (Beyaz Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 78,
+    "degisen": [
+     "Batarya"
+    ],
+    "kutu": true,
+    "fiyat": 55000
+   },
+   {
+    "model": "iPhone 15 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Mavi (Mavi Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 7.5,
+    "pil": 93,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 55000
+   },
+   {
+    "model": "iPhone 16",
+    "hafiza": "128 GB",
+    "renk": "Beyaz",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 89,
+    "degisen": [
+     "Arka kamera"
+    ],
+    "kutu": true,
+    "fiyat": 58000
+   },
+   {
+    "model": "iPhone 16",
+    "hafiza": "256 GB",
+    "renk": "Lacivert (Laciverttaş)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 81,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 65000
+   },
+   {
+    "model": "iPhone 16",
+    "hafiza": "128 GB",
+    "renk": "Siyah",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 79500
+   },
+   {
+    "model": "iPhone 16",
+    "hafiza": "128 GB",
+    "renk": "Beyaz",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 79500
+   },
+   {
+    "model": "iPhone 16",
+    "hafiza": "256 GB",
+    "renk": "Beyaz",
+    "adet": 2,
+    "durum": "sifir",
+    "fiyat": 89000
+   },
+   {
+    "model": "iPhone 16 Plus",
+    "hafiza": "128 GB",
+    "renk": "Yeşil (Deniz Mavisi)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 96,
+    "degisen": [
+     "Batarya"
+    ],
+    "kutu": false,
+    "fiyat": 61000
+   },
+   {
+    "model": "iPhone 16 Pro",
+    "hafiza": "128 GB",
+    "renk": "Gri (Natürel Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 94,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 66000
+   },
+   {
+    "model": "iPhone 16 Pro Max",
+    "hafiza": "512 GB",
+    "renk": "Beyaz (Beyaz Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 9,
+    "pil": 99,
+    "degisen": [
+     "Arka kapak"
+    ],
+    "kutu": true,
+    "fiyat": 87500
+   },
+   {
+    "model": "iPhone 16 Pro Max",
+    "hafiza": "512 GB",
+    "renk": "Gri (Natürel Titanyum)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 91,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 87500
+   },
+   {
+    "model": "iPhone 17",
+    "hafiza": "256 GB",
+    "renk": "Mavi (Sis Mavisi)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 96000
+   },
+   {
+    "model": "iPhone 17 Pro",
+    "hafiza": "256 GB",
+    "renk": "Gümüş",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 8.5,
+    "pil": 89,
+    "degisen": [],
+    "kutu": true,
+    "fiyat": 87500
+   },
+   {
+    "model": "iPhone 17 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Turuncu (Kozmik Turuncu)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 84,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 104000
+   },
+   {
+    "model": "iPhone 17e",
+    "hafiza": "256 GB",
+    "renk": "Beyaz",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 70500
+   },
+   {
+    "model": "iPhone 17e",
+    "hafiza": "256 GB",
+    "renk": "Siyah",
+    "adet": 2,
+    "durum": "sifir",
+    "fiyat": 70500
+   },
+   {
+    "model": "iPhone 17e",
+    "hafiza": "256 GB",
+    "renk": "Pembe (Açık Pembe)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 70500
+   },
+   {
+    "model": "iPhone 18 Pro",
+    "hafiza": "256 GB",
+    "renk": "Mavi (Buzul)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 137000
+   },
+   {
+    "model": "iPhone 18 Pro",
+    "hafiza": "256 GB",
+    "renk": "Siyah",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 137000
+   },
+   {
+    "model": "iPhone 18 Pro",
+    "hafiza": "512 GB",
+    "renk": "Siyah",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 153500
+   },
+   {
+    "model": "iPhone 18 Pro",
+    "hafiza": "512 GB",
+    "renk": "Bordo (Burgonya)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 153500
+   },
+   {
+    "model": "iPhone 18 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Siyah",
+    "adet": 2,
+    "durum": "sifir",
+    "fiyat": 149000
+   },
+   {
+    "model": "iPhone 18 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Mavi (Buzul)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 149000
+   },
+   {
+    "model": "iPhone 18 Pro Max",
+    "hafiza": "256 GB",
+    "renk": "Bordo (Burgonya)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 149000
+   },
+   {
+    "model": "iPhone 18 Pro Max",
+    "hafiza": "512 GB",
+    "renk": "Bordo (Burgonya)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 167000
+   },
+   {
+    "model": "iPhone 18 Pro Max",
+    "hafiza": "512 GB",
+    "renk": "Mavi (Buzul)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 167000
+   },
+   {
+    "model": "iPhone 18 Pro Max",
+    "hafiza": "512 GB",
+    "renk": "Gümüş",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 167000
+   },
+   {
+    "model": "iPhone 18 Pro Max",
+    "hafiza": "1 TB",
+    "renk": "Bordo (Burgonya)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 185000
+   },
+   {
+    "model": "iPhone Air",
+    "hafiza": "256 GB",
+    "renk": "Beyaz (Bulut Beyazı)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 119000
+   },
+   {
+    "model": "iPhone Air",
+    "hafiza": "512 GB",
+    "renk": "Mavi (Gök Mavisi)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 133500
+   },
+   {
+    "model": "iPhone Duo",
+    "hafiza": "256 GB",
+    "renk": "Lacivert (Koyu Mavi)",
+    "adet": 1,
+    "durum": "sifir",
+    "fiyat": 214000
+   },
+   {
+    "model": "iPhone SE (3. nesil)",
+    "hafiza": "128 GB",
+    "renk": "Beyaz (Yıldız Işığı)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 93,
+    "degisen": [],
+    "kutu": false,
+    "fiyat": 12000
+   },
+   {
+    "model": "iPhone SE (3. nesil)",
+    "hafiza": "256 GB",
+    "renk": "Siyah (Gece Yarısı)",
+    "adet": 1,
+    "durum": "ikinciel",
+    "kozmetik": 10,
+    "pil": 86,
+    "degisen": [
+     "Ekran"
+    ],
+    "kutu": true,
+    "fiyat": 13000
+   }
+  ]
+ },
+ "aksesuar": [
+  {
+   "ad": "AirPods 4",
+   "fiyat": 6499
+  },
+  {
+   "ad": "AirPods 4 (Aktif Gürültü Engelleme)",
+   "fiyat": 8999
+  },
+  {
+   "ad": "AirPods Pro 3",
+   "fiyat": 12999
+  },
+  {
+   "ad": "AirPods Max",
+   "fiyat": 24999
+  },
+  {
+   "ad": "Şeffaf MagSafe kılıf",
+   "fiyat": 450
+  },
+  {
+   "ad": "Temperli ekran koruyucu",
+   "fiyat": 400
+  },
+  {
+   "ad": "20W USB-C adaptör",
+   "fiyat": 900
+  },
+  {
+   "ad": "USB-C kablo 1 m",
+   "fiyat": 450
+  },
+  {
+   "ad": "MagSafe şarj cihazı",
+   "fiyat": 2400
+  }
+ ]
+}

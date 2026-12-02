@@ -147,7 +147,7 @@ test("şikâyet ekibe iletilir, müşteriye bilgi gider; 24 saat penceresi kapal
 
 test("pazarlık panele düşmez: sabit nazik cevap; teknik servis künye ile yönlendirilir", async () => {
   await yazi("905550000007", "son fiyat ne olur 13 pro");
-  assert.match(sonGiden("905550000007").text.body, /Fiyatlarımız güncel piyasa fiyatlarıdır efendim/);
+  assert.match(sonGiden("905550000007").text.body, /Fiyatlarımız güncel piyasa fiyatlarıdır/);
   await guncel();
   assert.equal(durum.mesajlar.at(-1).ekip, undefined);
   await yazi("905550000007", "ekran değişimi yapıyor musunuz");
