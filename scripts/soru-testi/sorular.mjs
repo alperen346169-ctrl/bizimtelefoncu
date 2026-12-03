@@ -116,6 +116,9 @@ export function sorulariUret(stok, tohum = 42) {
   // 19) Yurtdışı / yenilenmiş / IMEI
   for (const x of ["yurtdışı telefon var mı", "yurtdışından gelen telefonu kayıt yapar mısınız", "imei kaydı yapıyor musunuz", "yenilenmiş telefon var mı", "outlet var mı", "teşhir ürün var mı", "açık kutu var mı", "kapalı kutu var mı", "kayıt ücreti dahil mi", "pasaport kaydı"])
     ekle("yurtdisi", bas() + x + son(), { bek: /efendim/ });
+  // "yd" = yurtdışı cihaz (esnaf kısaltması)
+  for (const x of ["yd telefon alıyor musunuz", "yd cihaz var mı", "elimde yd 13 pro var satmak istiyorum", "yd'li 14 pro kaç alırsınız", "ydli telefona kayıt yapıyor musunuz", "telefonlar yd mi", "y.d. iphone var mı", "yd 15 pro max takas olur mu"])
+    ekle("yurtdisi", bas() + x + son(), { bek: /[Yy]urtdışı cihaz/ });
 
   // 20) Çoklu soru
   for (let i = 0; i < 60; i++) {

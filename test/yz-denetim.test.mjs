@@ -82,9 +82,35 @@ assert.match(o16, /Mağazalarımızda iPhone 16 Pro Max/); assert.match(o16, /�
 assert.doesNotMatch(o16, /şu an yok efendim, ama/);
 const oTakas = C.musteriCevabi(d, "telefonumu satmak istiyorum", { subeId: "", simdi }).metin;
 assert.match(oTakas, /Pendik ya da Tuzla mağazamıza/); assert.match(oTakas, /Pendik mağazamız:/); assert.match(oTakas, /Tuzla mağazamız:/);
-assert.match(C.musteriCevabi(d, "ip 18", { subeId: "", simdi }).metin, /\(Pendik: \d+ · Tuzla: \d+\)/);
+assert.match(C.musteriCevabi(d, "ip 18", { subeId: "", simdi }).metin, /• iPhone 18 Pro — 137\.000 ₺'den · 📍 Pendik, Tuzla/);
 // Şubeye ait hatta eski davranış: önce o şubenin stoğu
 assert.match(C.musteriCevabi(d, "16 pro max var mı", { subeId: P, simdi }).metin, /Pendik mağazamızda iPhone 16 Pro Max/);
+
+// Aynı cihazdan birden fazla adet: müşteriye tek satır, adet söylenmez (yapay zekâ "(5 adet)" yazsa da silinir)
+{
+  const o = durumKur(), t5 = new Date(o.saatAl() + 1000).toISOString();
+  const satir = (sube) => ({ model: "iPhone 18 Pro", hafiza: "256 GB", renk: "Siyah", durum: "sifir", fiyat: 137000, adet: 1, subeId: o.subeId[sube], kim: "WinGSM (otomatik)" });
+  C.uygula(o.d, { id: C.olayAnahtari(Date.parse(t5)), t: t5, u: "p-y", tip: "vitrin.liste", veri: { kaynak: "liste", degistir: true, program: "WinGSM", imza: "bes",
+    kayitlar: [...Array(5)].map(() => satir("Pendik")).concat([...Array(2)].map(() => satir("Tuzla"))) } });
+  const sim5 = new Date(o.saatAl() + 2000);
+  for (const sb of ["", o.subeId.Pendik]) {
+    const r = C.musteriCevabi(o.d, "ip 18 pro", { subeId: sb, simdi: sim5 }).metin;
+    assert.doesNotMatch(r, /adet|seçenek\)/, r);
+    const pendikteki = (sb ? r : r.split("📍 *Tuzla")[0]).match(/iPhone 18 Pro ⚫ Siyah · 256 GB · sıfır/g) || [];
+    assert.equal(pendikteki.length, 1, r);
+  }
+  assert.doesNotMatch(C.musteriCevabi(o.d, "elinizde ne var", { subeId: "", simdi: sim5 }).metin, /\d+ (adet|cihaz|seçenek)/);
+  // Yapay zekâ stoğunda adet durur (çoklu alımı bilebilsin), müşteri cevabından silinir
+  assert.match(C.yzStokMetni(o.d, sim5), /Pendik \| iPhone 18 Pro Siyah · 256 GB · sıfır · Apple garantili — 137\.000 ₺ \(5 adet\)/);
+  const yz5 = C.yzPlani(o.d, { kanal: "whatsapp", telefon: "905550004444", metin: "ip 18 pro", subeId: "" },
+    { tur: "cevap", metin: "Efendim, 📍 *Pendik mağazamızda:*\n📱 iPhone 18 Pro ⚫ Siyah · 256 GB · sıfır · Apple garantili — *137.000 ₺* (5 adet)\n📍 *Tuzla mağazamızda:*\n📱 iPhone 18 Pro ⚫ Siyah · 256 GB · sıfır · 2 adet — *137.000 ₺* 🙂" }, sim5);
+  assert.ok(yz5.plan); assert.doesNotMatch(yz5.plan.cevap, /adet/); assert.match(yz5.plan.cevap, /137\.000 ₺\*\n📍/);
+}
+assert.match(ist.sistem, /Stoktaki adet sayısını müşteriye söyleme/);
+// "yd" = yurtdışı cihaz: kural botu yurtdışı cevabı verir, yapay zekânın kurallarında da yazar
+assert.match(ist.sistem, /yurtdışı cihaza kısaca “yd” der/);
+for (const soru of ["yd telefon alıyor musunuz", "yd cihaz var mı", "elimde yd 13 pro var satmak istiyorum", "yd'li 14 pro kaç alırsınız", "telefonlar yd mi", "y.d. iphone var mı"])
+  for (const sb of ["", P]) assert.match(C.musteriCevabi(d, soru, { subeId: sb, simdi }).metin, /Yurtdışı cihaz alım satımı/, soru);
 
 // Yapay zekânın JSON'u: kod bloğu içinde ya da metinde kaçışsız satır sonu olsa da okunur
 assert.deepEqual(C.yzJson('```json\n{"tur":"cevap","metin":"a\\nb"}\n```'), { tur: "cevap", metin: "a\nb" });
