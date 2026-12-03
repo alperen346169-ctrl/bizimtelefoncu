@@ -73,6 +73,19 @@ for (const soru of ["telefonlar kayıtlı mı", "yurtdışı telefon var mı", "
 assert.ok(C.yzPlani(d, { kanal: "whatsapp", telefon: "905550006666", metin: "elimdeki 14 pro'yu satmak istiyorum", subeId: P },
   { tur: "cevap", metin: `Takas ve cihaz alımında değerlendirmeyi cihazı görerek yapıyoruz efendim 🤝 Yalnızca Türkiye cihazlarını alıyoruz, yurtdışı cihaz alımımız yok 🙏 Pendik mağazamıza uğrarsanız ekip arkadaşlarımız hemen fiyat verir 🙂\n\n${C.subeKunyesi(d.subeler[P])}` }, simdi).plan);
 
+// Ortak hat (Pendik ve Tuzla'nın tek WhatsApp numarası): yapay zekâya "HAT: ortak" gider; kural botu iki mağazayı birlikte, şube başlığıyla gösterir
+const ortakIst = C.yzIstemi(d, { kanal: "whatsapp", telefon: "905550005555", metin: "16 pro max var mı", subeId: "" }, simdi);
+assert.match(ortakIst.icerik, /^HAT: ortak \(Pendik ve Tuzla mağazalarının ortak WhatsApp numarası\)/);
+assert.match(ortakIst.sistem, /“ortak” yazıyorsa numara bütün mağazaların ortak hattıdır/);
+const o16 = C.musteriCevabi(d, "16 pro max var mı", { subeId: "", simdi }).metin;
+assert.match(o16, /Mağazalarımızda iPhone 16 Pro Max/); assert.match(o16, /📍 \*Pendik mağazamızda:\*/); assert.match(o16, /📍 \*Tuzla mağazamızda:\*/);
+assert.doesNotMatch(o16, /şu an yok efendim, ama/);
+const oTakas = C.musteriCevabi(d, "telefonumu satmak istiyorum", { subeId: "", simdi }).metin;
+assert.match(oTakas, /Pendik ya da Tuzla mağazamıza/); assert.match(oTakas, /Pendik mağazamız:/); assert.match(oTakas, /Tuzla mağazamız:/);
+assert.match(C.musteriCevabi(d, "ip 18", { subeId: "", simdi }).metin, /\(Pendik: \d+ · Tuzla: \d+\)/);
+// Şubeye ait hatta eski davranış: önce o şubenin stoğu
+assert.match(C.musteriCevabi(d, "16 pro max var mı", { subeId: P, simdi }).metin, /Pendik mağazamızda iPhone 16 Pro Max/);
+
 // Yapay zekânın JSON'u: kod bloğu içinde ya da metinde kaçışsız satır sonu olsa da okunur
 assert.deepEqual(C.yzJson('```json\n{"tur":"cevap","metin":"a\\nb"}\n```'), { tur: "cevap", metin: "a\nb" });
 assert.deepEqual(C.yzJson('{\n  "tur": "cevap",\n  "metin": "Merhaba efendim 🌷\n📱 iPhone 13 \\"Mavi\\""\n}'), { tur: "cevap", metin: 'Merhaba efendim 🌷\n📱 iPhone 13 "Mavi"' });

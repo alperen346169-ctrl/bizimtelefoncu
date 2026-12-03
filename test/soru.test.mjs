@@ -5,8 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { calistir, durumKur, konusma } from "../scripts/soru-testi/calistir.mjs";
 
-for (const tohum of [42, 7]) {
-  const sonuc = calistir({ tohum });
+// Hem şubeye ait hat (Pendik/Tuzla numarası) hem iki mağazanın ortak hattı (subeId boş) denenir
+for (const [tohum, ortak] of [[42, false], [7, false], [42, true], [7, true]]) {
+  const sonuc = calistir({ tohum, ortak });
   assert.ok(sonuc.length >= 1000, `en az 1000 mesaj denenmeli (${sonuc.length})`);
   const hata = sonuc.filter((x) => x.tur === "HATA");
   assert.equal(hata.length, 0, "bot hata vermemeli: " + hata.map((x) => x.metin + " → " + x.sorun).join(" | "));
@@ -15,7 +16,7 @@ for (const tohum of [42, 7]) {
   const sorunlu = sonuc.filter((x) => x.sorun.length && !/^Hello/.test(x.giden));
   assert.ok(sorunlu.length <= sonuc.length * 0.02, `sorunlu cevap çok: ${sorunlu.length} (${sorunlu.slice(0, 5).map((x) => `${x.metin} → ${x.sorun}`).join(" | ")})`);
   for (const x of sonuc) assert.ok((x.giden.match(/efendim/gi) || []).length <= 2, `fazla "efendim": ${x.metin} → ${x.giden}`);
-  console.log(`soru testi (tohum ${tohum}): ${sonuc.length} mesaj, ${sonuc.length - sorunlu.length} sorunsuz, ${anlamadi.length} anlaşılamadı`);
+  console.log(`soru testi (tohum ${tohum}${ortak ? ", ortak hat" : ""}): ${sonuc.length} mesaj, ${sonuc.length - sorunlu.length} sorunsuz, ${anlamadi.length} anlaşılamadı`);
 }
 // Çok mesajlı gerçekçi konuşmalar: devam soruları önceki cihaza göre cevaplanır
 {

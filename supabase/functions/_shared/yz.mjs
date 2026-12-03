@@ -116,8 +116,9 @@ Sadece müşteriye gidecek metni döndür.`;
 // Talimat = dükkânın kendi kural metni (bizim-telefoncu-whatsapp skill'i) + güncel şube bilgileri + çıktı biçimi (C.yzIstemi).
 // Talimat ve stok ayrı önbellekli bloklarda gider: değişmedikçe API önbelleğinden çok daha ucuza okunur.
 // Cevap gönderilmeden çekirdekte denetlenir (C.yzPlani); geçmezse kural botunun cevabı gider.
-// Model: YZ_SOHBET_MODEL (varsayılan Claude Sonnet 5.5, uygun fiyatlı; en yüksek kalite için claude-opus-5-5, yaklaşık iki katı fiyat).
-export const SOHBET_MODELI = () => env("YZ_SOHBET_MODEL") || "claude-sonnet-5-5";
+// Model: YZ_SOHBET_MODEL. Varsayılan Claude Haiku 5.5 (en ucuz: milyon token 0,10 $ giriş / 0,50 $ çıkış, 100 bin token'a kadar).
+// Daha iyi cevap için claude-sonnet-5-5 (yaklaşık 20 katı fiyat) ya da claude-opus-5-5.
+export const SOHBET_MODELI = () => env("YZ_SOHBET_MODEL") || "claude-haiku-5-5";
 // Önbellek 1 saat (mesajlar seyrek gelse de talimat ve stok sıcak kalır); API kabul etmezse 5 dakikalık önbellekle tekrar denenir.
 let saatlikOnbellek = true;
 export async function musteriCevabiYaz(d, m, simdi = new Date()) {

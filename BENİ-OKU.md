@@ -26,7 +26,7 @@ Netlify ortam değişkenleri:
 | `WA_EKIP_SABLON` (isteğe bağlı `WA_SABLON_DIL`, varsayılan `tr`) | Mesaj asistanı: 24 saat penceresi kapalıyken ekibe soru gönderilen onaylı WhatsApp şablonunun adı (aşağıya bakın) |
 | `IG_GRAPH` | Instagram gönderilerini okuma adresi (varsayılan `https://graph.instagram.com`) |
 | `EVOLUTION_URL`, `EVOLUTION_ANAHTAR`, `EVOLUTION_ORNEK`, `EVOLUTION_WEBHOOK_ANAHTARI` (isteğe bağlı `EVOLUTION_SUBELER`, `EVOLUTION_GECIKME_MS`, `BOT_SUSMA_DK`) | WhatsApp'ı Evolution API ile (dükkân numarası QR ile) bağlar; aşağıya bakın |
-| `YZ_SOHBET_MODEL` (varsayılan `claude-sonnet-5-5`, uygun fiyatlı; en yüksek kalite için `claude-opus-5-5`, yaklaşık iki katı fiyat), `YZ_SOHBET_GUNLUK_SINIR` (varsayılan 1500) | Müşteri mesajlarını cevaplayan yapay zekâ modeli ve günlük sınırı. Botun adı (Selin), teknik servis şubesi (Tuzla) ve yapay zekânın kuralları (skill metni) panelden değişir: Ayarlar › Mesaj asistanı |
+| `YZ_SOHBET_MODEL` (varsayılan `claude-haiku-5-5`, en ucuz; daha iyi cevap için `claude-sonnet-5-5`, yaklaşık 20 katı fiyat), `YZ_SOHBET_GUNLUK_SINIR` (varsayılan 1500) | Müşteri mesajlarını cevaplayan yapay zekâ modeli ve günlük sınırı. Botun adı (Selin), teknik servis şubesi (Tuzla) ve yapay zekânın kuralları (skill metni) panelden değişir: Ayarlar › Mesaj asistanı |
 | `ANTHROPIC_API_KEY` (isteğe bağlı `YZ_MODEL`, `YZ_GUNLUK_SINIR`) | Akıllı asistanın yapay zekâ özellikleri: ekran görüntüsünden ve kimlikten alım formunu doldurma, serbest soru-cevap, ilan yazdırma. Tanımlı değilse bu özellikler kapalı kalır; fiyat önerisi, talep radarı, müşteri takibi, gün sonu özeti ve hazır sorular yine çalışır. |
 
 Netlify'da **Team login / SSO koruması açıksa kapatılmalı**, yoksa personel siteye giremez ve WhatsApp mesajları ulaşmaz. Ayar yeri: Project configuration > Access & security > Visitor access. Panelin kendi PIN girişi zaten var.
@@ -36,9 +36,9 @@ Netlify'da **Team login / SSO koruması açıksa kapatılmalı**, yoksa personel
 Dükkânın kendi numarası telefonda WhatsApp Business'ta açık kalır; bot aynı numaradan cevap verir. Resmi olmayan bir yoldur: WhatsApp toplu/istenmeyen mesajda numarayı kapatabilir. Bu yüzden bot yalnızca gelen mesaja cevap verir, toplu mesaj atmaz, cevaptan önce birkaç saniye "yazıyor…" gösterir.
 
 1. Railway'de Evolution API v2 şablonunu kur (Postgres + Redis ile). Global API anahtarını (`AUTHENTICATION_API_KEY`) bir kenara not et.
-2. Evolution yöneticisinde bir örnek (instance) aç, örn. `pendik`; QR'ı dükkân telefonundan *Bağlı cihazlar › Cihaz bağla* ile okut. İkinci şube için ikinci örnek (`tuzla`).
+2. Evolution yöneticisinde bir örnek (instance) aç, örn. `bizimtelefoncu`; QR'ı dükkânın WhatsApp hattının telefonundan *Bağlı cihazlar › Cihaz bağla* ile okut. Bizim Telefoncu'da hat Pendik ve Tuzla'ya **ortak**: tek örnek yeter. (Her şubenin ayrı numarası olan bir dükkânda her numara için ayrı örnek açılır.)
 3. Her örneğin webhook ayarı: adres `https://iivxwebijqgqmvvcwosd.supabase.co/functions/v1/api/evolution?anahtar=<EVOLUTION_WEBHOOK_ANAHTARI>`, olay **MESSAGES_UPSERT**, *Webhook by events* kapalı.
-4. Supabase › Edge Functions › Secrets: `EVOLUTION_URL` (Railway adresi), `EVOLUTION_ANAHTAR` (global API anahtarı), `EVOLUTION_ORNEK` (`pendik`), `EVOLUTION_SUBELER` (`pendik:Pendik,tuzla:Tuzla`), `EVOLUTION_WEBHOOK_ANAHTARI` (en az 16 karakterlik rastgele metin), `ANTHROPIC_API_KEY`.
+4. Supabase › Edge Functions › Secrets: `EVOLUTION_URL` (Railway adresi), `EVOLUTION_ANAHTAR` (global API anahtarı), `EVOLUTION_ORNEK` (`bizimtelefoncu`), `EVOLUTION_WEBHOOK_ANAHTARI` (en az 16 karakterlik rastgele metin), `ANTHROPIC_API_KEY`. **Ortak hatta `EVOLUTION_SUBE` ve `EVOLUTION_SUBELER` girilmez**: mesaj bir şubeye bağlanmaz, bot iki mağazanın stoğunu birlikte, her cihazın hangi mağazada olduğunu yazarak gösterir; konum ve takasta iki mağazanın künyesini verir. (Şubeye ait numaralarda: `EVOLUTION_SUBELER` = `pendik:Pendik,tuzla:Tuzla`.)
 5. Sunucuyu yeniden yayınla: `supabase functions deploy api --project-ref iivxwebijqgqmvvcwosd --no-verify-jwt`.
 
 Nasıl davranır:

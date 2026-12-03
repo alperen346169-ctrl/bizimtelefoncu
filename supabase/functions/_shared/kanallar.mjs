@@ -110,7 +110,8 @@ export async function mesajIsle(m, { ekipIletebilir = false, sessiz = false } = 
   try {
     const q = m.metinDisi ? {} : C.soruCoz(C.baglamliMetin(d, m, new Date()));
     if (q.model) await olayEkle("talep.kayit", () => ({ model: q.model, hafiza: q.hafiza || "", renk: q.renk?.halk || "", durum: q.durum || "", subeId, kanal: m.kanal,
-      vardi: (kr.cihazlar || []).some((c) => c.subeId === subeId || (c.vitrin && !c.subeId)), digerde: (kr.cihazlar || []).some((c) => c.subeId && c.subeId !== subeId) }), null);
+      // Ortak hatta (subeId boş) herhangi bir mağazada olması "vardı" sayılır
+      vardi: (kr.cihazlar || []).some((c) => !subeId || c.subeId === subeId || (c.vitrin && !c.subeId)), digerde: !!subeId && (kr.cihazlar || []).some((c) => c.subeId && c.subeId !== subeId) }), null);
   } catch (e) { console.error("Talep kaydı:", e); }
   const { olay } = await olayEkle("mesaj.gelen", () => ({
     kanal: m.kanal, telefon: m.telefon || "", hedef: m.hedef || "", kullanici: m.kullanici || "", eposta: m.eposta || "",

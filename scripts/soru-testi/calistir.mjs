@@ -45,14 +45,18 @@ export function kontrol(soru, metin) {
   if (emoji > 7) sorun.push(`${emoji} emoji`);
   if (metin.length > 1300) sorun.push(`uzun (${metin.length})`);
   if (/\busta\b|ustalarımız/i.test(metin)) sorun.push("usta");
-  const satirlar = metin.split("\n").map((x) => x.trim()).filter(Boolean);
-  if (new Set(satirlar).size < satirlar.length) sorun.push("tekrarlayan satır");
+  // Aynı satır iki ayrı şube başlığı altında olabilir (ortak hat: "📍 *Pendik mağazamızda:*" / "📍 *Tuzla mağazamızda:*")
+  for (const bolum of metin.split(/\n(?=📍 \*)/)) {
+    const satirlar = bolum.split("\n").map((x) => x.trim()).filter(Boolean);
+    if (new Set(satirlar).size < satirlar.length) { sorun.push("tekrarlayan satır"); break; }
+  }
   if (soru.bek && !soru.bek.test(metin)) sorun.push("beklenen yok");
   if (soru.yasak && soru.yasak.test(metin)) sorun.push("yasak içerik");
   return sorun;
 }
 
-export function calistir({ kat = null, tohum = 42 } = {}) {
+// ortak: mesajlar tek bir şubenin numarasına değil, bütün mağazaların ortak hattına gelir (subeId boş)
+export function calistir({ kat = null, tohum = 42, ortak = false } = {}) {
   const ortam = durumKur();
   const { d, subeId } = ortam;
   const sorular = sorulariUret(stok, tohum).filter((x) => !kat || x.kat === kat);
@@ -63,7 +67,7 @@ export function calistir({ kat = null, tohum = 42 } = {}) {
     for (const [i, metin] of [s.metin, ...(s.devam || [])].entries()) {
       ortam.saatIlerle(45_000);
       const simdi = new Date(ortam.saatAl());
-      const m = { kanal: "whatsapp", telefon, metin, subeId: subeId[s.sube] };
+      const m = { kanal: "whatsapp", telefon, metin, subeId: ortak ? "" : subeId[s.sube] };
       let plan;
       try { plan = C.musteriMesaji(d, m, simdi); }
       catch (e) { sonuc.push({ kat: s.kat, sube: s.sube, metin, tur: "HATA", giden: "", sorun: ["HATA: " + e.message] }); break; }
