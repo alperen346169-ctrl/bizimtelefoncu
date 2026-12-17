@@ -82,6 +82,8 @@ Meta kuralları:
 
 **Canlı deneme sayfası** (dükkânlara göstermek için): https://alperen346169-ctrl.github.io/bizimtelefoncu/bot-deneme.html — sonuna `?dukkan=Dükkân+Adı` eklenirse o dükkânın adıyla açılır.
 
+**Yeni dükkân soru formu** (botu başka bir dükkâna kurmadan önce doldurulur): https://alperen346169-ctrl.github.io/bizimtelefoncu/dukkan-formu.html — cevaplar Supabase'de `dukkan_formlari` tablosuna düşer (Supabase › Table Editor). Tabloya herkese açık anahtarla yalnızca kayıt eklenebilir; okuma, değiştirme ve silme yoktur. Botun verisinden (`kayitlar`) ayrıdır.
+
 ## iPhone'a uygulama olarak ekleme
 
 1. Siteyi iPhone'da **Safari** ile aç.
