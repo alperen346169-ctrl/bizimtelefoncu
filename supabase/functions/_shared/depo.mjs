@@ -178,6 +178,11 @@ export async function ilkKezMi(anahtar) {
   return !(r && r.modified === false);
 }
 
+// Meta'nın "teslim edilemedi" bildirimleri: neden gitmediği sonradan görülebilsin
+export async function teslimHatasiKaydet(id, veri) {
+  await depo("teslim").setJSON(`hata/${anahtarTemiz(id)}`, { t: Date.now(), ...veri });
+}
+
 // ---------------- WhatsApp sohbet durumu (Evolution) ----------------
 // Personel dükkânın telefonundan bir müşteriye yazınca bot o sohbette bir süre susar.
 const anahtarTemiz = (k) => String(k).replace(/[^0-9a-zA-Z@._:-]/g, "").slice(0, 200);

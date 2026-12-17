@@ -5,7 +5,7 @@
 //    "satıldı …", "stok"), müşteri sorusuna cevap ya da stok listesi (fotoğraf, Excel, PDF).
 // Anahtarlar sunucu ortam değişkenlerinden okunur (koda asla yazılmaz).
 import C from "./cekirdek.mjs";
-import { durumGetir, olayEkle, ilkKezMi, sohbetSustur, sohbetSessizMi, gidenKaydet, gidenMi } from "./depo.mjs";
+import { durumGetir, olayEkle, ilkKezMi, sohbetSustur, sohbetSessizMi, gidenKaydet, gidenMi, teslimHatasiKaydet } from "./depo.mjs";
 import { env } from "./ortam.mjs";
 import { yzHazir, stokOku, cevapDuzenle, musteriCevabiYaz } from "./yz.mjs";
 const GRAPH = () => `https://graph.facebook.com/${env("META_GRAPH_SURUM") || "v21.0"}`;
@@ -324,6 +324,11 @@ export async function metaWebhook(req) {
     for (const ch of entry.changes || []) {
       const v = ch.value || {};
       const numaraId = v.metadata?.phone_number_id || "";
+      for (const st of v.statuses || []) {
+        if (st.status !== "failed") continue;
+        console.error("WhatsApp mesajı teslim edilemedi:", JSON.stringify(st.errors || []));
+        isler.push({ teslimHatasi: st });
+      }
       for (const msg of v.messages || []) {
         if (!msg.from || msg.type === "reaction" || msg.type === "system") continue;
         const { metin, medya } = waMesaji(msg);
@@ -338,6 +343,7 @@ export async function metaWebhook(req) {
     }
   }
   for (const m of isler) {
+    if (m.teslimHatasi) { await teslimHatasiKaydet(m.teslimHatasi.id || "", { alici: m.teslimHatasi.recipient_id || "", hatalar: m.teslimHatasi.errors || [] }).catch(() => {}); continue; }
     try { if (await ilkKezMi(`${m.kanal}/${m.mid}`)) await isleVeCevapla(m); }
     catch (e) { console.error("Meta mesajı işlenemedi:", e); }
   }
